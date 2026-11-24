@@ -45,12 +45,11 @@ def clean_external_refs(refs: object) -> List[Dict[str, object]]:
 
 @dataclass
 class Fact:
-    """A verified fact = one node in the fact graph. Frontmatter (fact_id /
-    problem_id / author / predecessors / glossary_introduces / external_refs) +
+    """A verified fact = one node in the shared fact graph. Frontmatter (fact_id /
+    author / predecessors / glossary_introduces / external_refs) +
     the markdown body (statement / proof / optional intuition)."""
 
     fact_id: str
-    problem_id: str
     author: str
     predecessors: List[str]                    # bare-hex fact ids (the DAG)
     statement: str
@@ -61,33 +60,31 @@ class Fact:
     external_refs: List[Dict[str, object]] = field(default_factory=list)
 
 
-def _normalize(text: str) -> str:
+def normalize_fact_text(text: str) -> str:
     """Whitespace-stable canonical form for content hashing (cosmetic edits do
     not perturb the fact_id)."""
     return re.sub(r"\s+", " ", text or "").strip()
 
 
-def compute_fact_id(
+def canonical_fact_content(
     *,
-    problem_id: str,
     predecessors: List[str],
     glossary_introduces: Dict[str, str],
     statement: str,
     proof: str,
-) -> str:
-    """Return the first 16 hex digits of the canonical content's SHA-256 hash.
-
-    Mutable ``external_refs`` are excluded so bibliography corrections preserve
-    graph links. Citation keys within ``proof`` are part of the hash.
-    """
-    body = {
-        "problem_id": problem_id,
+) -> dict:
+    """The mathematical content, independent of task, author and bibliography."""
+    return {
         "predecessors": sorted(predecessors),
         "glossary_introduces": dict(
             sorted((str(k), str(v)) for k, v in glossary_introduces.items())
         ),
-        "statement": _normalize(statement),
-        "proof": _normalize(proof),
+        "statement": normalize_fact_text(statement),
+        "proof": normalize_fact_text(proof),
     }
-    canon = json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")
+
+
+def compute_fact_id(**content) -> str:
+    """Hash new mathematical content; existing IDs are never recalculated."""
+    canon = json.dumps(canonical_fact_content(**content), ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(canon).hexdigest()[:16]

@@ -1,0 +1,54 @@
+% Registered PDF presentation only; no theorem or proof identity is created here.
+\ifdefined\pharosmathboxesloaded\endinput\fi
+\let\pharosmathboxesloaded\relax
+\RequirePackage{amsthm,tcolorbox,etoolbox}
+\tcbuselibrary{breakable,skins}
+\definecolor{PharosDefinitionBack}{HTML}{FFF9E8}
+\definecolor{PharosDefinitionTitle}{HTML}{FFF0BB}
+\definecolor{PharosDefinitionBorder}{HTML}{D8BF78}
+\definecolor{PharosStatementBack}{HTML}{F0F6FC}
+\definecolor{PharosStatementTitle}{HTML}{DDEBF8}
+\definecolor{PharosStatementBorder}{HTML}{A6C2DC}
+\definecolor{PharosProofBack}{HTML}{F8FAFC}
+\definecolor{PharosProofTitle}{HTML}{EDF2F6}
+\definecolor{PharosProofBorder}{HTML}{C3CFD9}
+\tcbset{pharos/base/.style={enhanced jigsaw,breakable,arc=2mm,boxrule=.45pt,
+  boxsep=0pt,left=9pt,right=9pt,top=7pt,bottom=7pt,
+  before skip=9pt,after skip=9pt,fonttitle=\bfseries\upshape,coltitle=black},
+  pharos/proof/.style={pharos/base,colback=PharosProofBack,
+  colbacktitle=PharosProofTitle,colframe=PharosProofBorder}}
+\newenvironment{pharosproofblock}[1]{\begin{tcolorbox}[pharos/proof,title={#1}]\normalfont}{\end{tcolorbox}}
+\makeatletter
+\providecommand{\pharosprooftarget}[1]{}
+\newcommand{\pharosboxenvironment}[1]{%
+  \ifcsname pharos@boxed@#1\endcsname\else
+    \expandafter\let\csname pharos@boxed@#1\endcsname\relax
+    \AtEndEnvironment{#1}{\endtcolorbox}%
+  \fi}
+\def\pharos@install{%
+  \def\@begintheorem##1##2[##3]{\pharos@begin{##1}{##2}{##3}}}
+\AtBeginDocument{\pharos@install}
+% Defined separately so parameter tokens remain ordinary in the begin-document hook.
+\def\pharos@begin#1#2#3{%
+  \item[]\edef\pharos@number{#2}%
+  \def\pharos@back{PharosStatementBack}%
+  \def\pharos@title{PharosStatementTitle}%
+  \def\pharos@border{PharosStatementBorder}%
+  \ifboolexpr{test {\ifstrequal{#1}{定义}} or test {\ifstrequal{#1}{Definition}} or
+    test {\ifdefstring{\@currenvir}{definition}} or test {\ifdefstring{\@currenvir}{defn}}}
+    {\def\pharos@back{PharosDefinitionBack}\def\pharos@title{PharosDefinitionTitle}\def\pharos@border{PharosDefinitionBorder}}{}%
+  \tcolorbox[pharos/base,colback=\pharos@back,colbacktitle=\pharos@title,
+    colframe=\pharos@border,title={#1\space\pharos@number\@ifnotempty{#3}{\space(#3)}}]%
+  \normalfont\ignorespaces}
+\AtBeginDocument{%
+  \@ifpackageloaded{hyperref}{\hypersetup{hidelinks}}{}%
+  \renewenvironment{proof}[1][证明]{\par\pushQED{\qed}\ignorespaces}{\par}%
+  \ifcsname pharosalternateproof\endcsname
+    \renewenvironment{pharosalternateproof}{\par\pushQED{\qed}\ignorespaces}{\par}%
+  \fi
+  \ifcsname pharosexplanation\endcsname
+    \renewenvironment{pharosexplanation}{\par\smallskip\normalfont\noindent\textbf{思路说明}\par\nobreak\smallskip}{\par\smallskip}%
+  \else
+    \newenvironment{pharosexplanation}{\par\smallskip\normalfont\noindent\textbf{思路说明}\par\nobreak\smallskip}{\par\smallskip}%
+  \fi}
+\makeatother

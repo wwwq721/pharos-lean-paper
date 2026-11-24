@@ -1,0 +1,13 @@
+/* Formal native Blueprint presentation. Graph author-state colours remain separate. */
+.pharos-statement { border: 1px solid #a6c2dc; border-radius: 8px; background: #f0f6fc; margin: 1.1em 0; overflow: hidden; }
+.pharos-statement.pharos-definition { border-color: #d8bf78; background: #fff9e8; }
+.pharos-statement > .pharos-statement-heading { background: #ddebf8; padding: .55em .8em; font-weight: 600; }
+.pharos-definition > .pharos-statement-heading { background: #fff0bb; }
+.pharos-statement > .pharos-statement-content { padding: .6em .8em; font-style: normal; }
+.pharos-proof { margin: 1.1em 0; }
+.pharos-proof-segment { border: 1px solid #c3cfd9; border-radius: 8px; background: #f8fafc; margin: .7em 0; overflow: hidden; }
+.pharos-proof-heading { background: #edf2f6; padding: .45em .8em; font-weight: 600; }
+.pharos-proof-content { padding: .6em .8em; font-style: normal; }
+.pharos-explanation { border: 0; background: white; color: inherit; padding: .3em 0; margin: 1em 0; font-style: normal; font-weight: normal; }
+.pharos-explanation-heading { font-weight: 600; margin: 0 0 .4em; }
+@media print { .pharos-statement, .pharos-proof-segment, .pharos-explanation { break-inside: auto; } }

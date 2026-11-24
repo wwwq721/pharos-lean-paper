@@ -1,15 +1,18 @@
 ---
 name: query-memory
-description: Recall what is already known — your own prior reasoning, the swarm's shared findings (including dead ends and verifier feedback), and the verified facts — before doing new work. Use when prior conclusions, examples, dead branches, verification outcomes, or verified results may inform the current question, claim, subgoal, or branch decision.
+description: "Recall what is already known — your own prior reasoning, the swarm's shared findings (including dead ends and verifier feedback), and the verified facts — before doing new work. Use when prior conclusions, examples, dead branches, verification outcomes, or verified results may inform the current question, claim, subgoal, or branch decision."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
 # Query Memory
 
 Before spending effort, check what already exists. There are three places to
 look, in the three-memory model:
 
-1. **Your own local memory** (private): read/grep `local_memory/notes.jsonl` and
-   `events.jsonl` for your prior reasoning and what you already tried.
+1. **The current task and supplied notes**: read its actual input/results and
+   the notes explicitly provided under materials; do not assume a private
+   directory or inspect another task's unrelated working notes.
 2. **Global memory** (shared findings): `gm_search(query, kinds=...)` over the
    swarm's findings. Especially useful kinds:
    - `dead_end` / `obstacle` — paths that already died (skip them);
@@ -23,14 +26,16 @@ look, in the three-memory model:
    `global_memory/<kind>.jsonl` files: they grow to tens of MB.
    Open a jsonl directly only to read one entry you
    already identified.
-3. **Fact graph** (verified truth): `fact_search(query)` (BM25 over the verified
-   facts) to find results you can cite or that show your subgoal is already
-   proved — it returns `{fact_id, statement}`, and a fact whose statement you
-   were already shown this session comes back as `seen` (it is above in your
-   context). Citing needs only the statement; `fact_get(fact_id,
-   with_proof=True)` when you need the technique. For the project's symbols
-   `grep` a symbol in `fact_graph/glossary.json` — never `cat` it. A proof may
-   build **only** on facts (cite a `fact_id`).
+3. **Fact graph** (verified truth): `fact_search(query, kind="fact")` (BM25 over the reviewed
+   prose facts) to find results you can cite or that show your subgoal is already
+   proved. For a short list select `fields=["fact_id", "statement"]`. Discover
+   filters and their meanings with `knowledge_catalog`. Read the original
+   statement, proof, and definitions with `fact_get` and the selected fields.
+   Use `relation_list/relation_get` for one cited relation and its evidence. Resolve
+   symbols from that fact and explicitly cited predecessors, never a global
+   glossary. For exact Lean statements use `fact_search(query, kind="lean")`
+   and `fact_get` with module/name/revision or graph_id/name; those entries
+   are not prose fact IDs or automatically reviewed correspondences.
 
 ## Procedure
 
@@ -42,9 +47,9 @@ look, in the three-memory model:
    building blocks.
 3. Prefer a narrow, targeted query (specific `kinds`, a sharp query string) over
    reading everything.
-4. **Workspace boundary:** stay inside your own working directory and the shared
-   project stores. Do not scan parent directories, other workers' private
-   `local_memory/`, or other projects.
+4. **Material boundary:** use the shared tools and the materials explicitly
+   relevant to this task. Do not infer authority from a folder name or scan
+   unrelated task notes. All accepted facts and Lean evidence share one data root.
 
 ## Retrieval priority
 
@@ -57,12 +62,13 @@ look, in the three-memory model:
 
 ## Output
 
-Note what you recalled and how you used it in your local memory (`events`). Do not
-re-publish others' findings; just use them.
+Record consequential uses through explicit task material references or the
+actual proof's predecessors. Searching is not mathematical use. Do not create
+a duplicate finding merely to log that a result was read.
 
 ## Tools
 
 - `gm_search` (recall shared findings; BM25 over global memory)
 - `fact_search` (recall verified facts; BM25 over the fact graph — novelty + citation lookup)
 - `fact_get` (one fact's statement, or its proof with `with_proof=True`)
-- local memory is read directly (no tool — read/grep the files)
+- task results and supplied notes are read from their exact task/material locations

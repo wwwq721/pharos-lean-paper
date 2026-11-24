@@ -1,0 +1,15 @@
+{
+  "version": "2",
+  "extends": "1",
+  "labels": {
+    "statement_only": {
+      "name": "已有形式陈述、尚无证明", "meaning": "所关联的 Lean 根已作为命题定义核对，当前有效记录没有该根的证明。这项分类无需中文对应审查。",
+      "targets": ["fact", "relation:lean_correspondence"], "values": [true, false],
+      "rule": {"all": [
+        {"source": "verification.formalization_status", "equals": "checked"},
+        {"source": "verification.formal_proof_status", "equals": "unproved"}
+      ]},
+      "evidence": ["lean_receipt", "lean_source"]
+    }
+  }
+}

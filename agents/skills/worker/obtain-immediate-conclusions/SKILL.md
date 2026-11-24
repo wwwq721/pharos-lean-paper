@@ -1,7 +1,9 @@
 ---
 name: obtain-immediate-conclusions
-description: Derive immediate mathematical consequences from a theorem statement or subgoal. Use when starting a new problem, branch, or subgoal, or when cheap progress or a cleaner reformulation is needed before deeper proof search.
+description: "Derive immediate mathematical consequences from a theorem statement or subgoal. Use when starting a new problem, branch, or subgoal, or when cheap progress or a cleaner reformulation is needed before deeper proof search."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
 # Obtain Immediate Conclusions
 
@@ -11,7 +13,7 @@ Extract direct implications before speculative reasoning.
 
 Read from memory and current context:
 
-- `problem_id`
+- the current task goal and its explicitly supplied source
 - current theorem/subgoal statement
 - memory
 
@@ -55,7 +57,7 @@ Rules:
 - `gm_add` (publish the conclusion finding)
 - `gm_search` (recall related findings across the swarm)
 - `search_arxiv_theorems` for nontrivial consequences
-- Codex built-in web search for background definitions/terminology
+- the host's available web search for background definitions/terminology
 
 ## Failure Logging
 

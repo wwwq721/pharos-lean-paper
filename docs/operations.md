@@ -1,65 +1,12 @@
-# Operations
+# 维护、停止与恢复
 
-These commands are a manual reference; the repository-root ops session normally
-runs them for you. Load `scripts/env.sh` first. The [operating guide](operating-guide.md)
-covers research interaction, and [CLI and tools](cli-and-tools.md) lists commands.
+停止或续接研究任务、核实原宿主状态见[使用 Pharos](../skill.md)。确认正在运行的程序版本、临时停止服务、切换组件、恢复中断的发布或回退上一版见[修改 Pharos](../modify.md)。
 
-## Services and activity
-
-From the repository root, name the project explicitly:
-
-| Command | Purpose |
+| 现象 | 核对依据 |
 | --- | --- |
-| `pharos verify up <project>` | Start the required proof-verification service |
-| `pharos index up <project>` | Start shared search caches |
-| `pharos monitor up <project>` | Start process and resource sampling |
-| `pharos main start <project> --tag <tag>` | Start the main session in tmux `pharos-v3-<tag>` |
-| `pharos start <project>` | Resume workers from their assignments and saved memory |
-
-Use `status` in place of `up` to inspect the services, `pharos main status` for
-main sessions, and `pharos status <project>` for workers. The main agent writes
-assignments before starting workers. Attach to its tmux session for instructions.
-`pharos chat <project>` is for discussion; its messages do not automatically
-become research instructions and decisions must be given to the main session.
-
-Worker logs are in `<project>/workers/<name>/logs/`, verification logs in
-`<project>/verifier/`, and monitoring records in `<project>/monitor.jsonl`.
-Index logs are under `runtime/logs/index-<project>.log`.
-
-## Stop and recover
-
-For a complete stop, tell the root ops session which project to stop and keep
-stopped. `pharos stop`, including `--force`, stops only workers; ops must also
-end that project's main session, helpers, paper loops, identified model and
-computation tasks, and project services, then check for remaining local work.
-Other projects and saved research data must remain intact.
-
-```bash
-pharos stop <project>                 # finish current worker rounds, then stop
-pharos stop <project> --force         # stop worker process groups immediately
-```
-
-Services have `down` commands, and active paper sections have
-`pharos paper --project <project> stop <section>`. Ending the main tmux session
-also prevents `keep-mains.sh` from resuming that session.
-
-After a host restart, load the environment, run `pharos doctor`, and restart
-the services and main session for each project you intend to resume.
-`pharos start <project>` resumes workers from saved assignments and memory.
-Preserve project folders and deployment logs when retiring a run.
-
-## Diagnostics
-
-| Symptom | Check |
-| --- | --- |
-| No facts appearing | `pharos verify status <project>` and its service log |
-| Worker errors or inactivity | Worker round logs and `pharos check-codex` |
-| A service reports `foreign` | Another process answered on its port; verify ownership before changing it |
-| Rendering or literature retrieval fails | `pharos doctor --probe` and the returned error |
-
-With API authentication, `doctor` and `check-codex` make live backend requests.
-To change a verify port, stop that service first and use
-`pharos verify port <project> <port>`.
-The optional `scripts/keep-mains.sh` requires `jq` and tmux; it detects the
-`Goal stalled` footer and sends `/goal resume` to existing main sessions.
-There is no bundled web dashboard.
+| MCP 找不到工具 | 服务地址、API 版本、该角色实际列出的工具 |
+| 原生任务停滞 | 真实宿主的运行标识与状态、是否已交回结果和匹配回执 |
+| 候选证明没有入库 | 待审任务、独立审稿结果、实际 `accepted`、写入及按编号读回 |
+| 模型接口报错 | 配置协议、模型、密钥环境变量是否已设置，保留真实错误 |
+| Lean 关联过期 | 对应原文、源码、回执、工具链和导入的指纹 |
+| PDF 没有生成或未获验收 | 构建结果、模板和引擎、实际审阅与本次构建编号 |

@@ -1,103 +1,41 @@
 ---
 name: verify-proof
-description: Verify a result and, on acceptance, write it as a fact — via the fact_submit tool. Use for the full target theorem AND for every sharply-delimited intermediate result, lemma, construction, or formula you intend to build on. The verifier is the sole authority on mathematical correctness.
+description: "以完整候选证明申请独立模型审稿，处理异步原生交接和真实入库结果；不把模型接受等同形式证明。"
 ---
 
-# Verify Proof
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
-The verifier is the **canonical and sole authority on mathematical correctness**.
-Mathematics requires 100% accuracy; even though this verifier is not a formal
-proof assistant, it is the strongest correctness check in the system. No LLM
-consultation, panel, or self-critique substitutes for it.
+# 候选证明审稿
 
-**You verify and write a fact through one tool: `fact_submit`.** It calls the
-verifier and writes the fact to the fact graph
-**iff the verifier accepts** — there is no other way a fact enters the graph.
+`fact_submit` 是候选事实的写入入口。当前主 AI 或任一获准研究者均可提交，不需要 worker 代交；独立审稿通过且存储成功后才返回已接受事实。模型审稿是必要门禁，但可能有误，不保证数学绝对正确，也不替代 Lean 内核检查。
 
-## When to submit
+## 何时提交
 
-- **The full target theorem** — when you have assembled a complete proof of the
-  whole problem (as a self-contained statement + proof, citing its predecessors by
-  `fact_id`).
-- **Every intermediate result you intend to USE downstream** — a lemma, a
-  candidate construction, an arithmetic/closed-form claim, a saturation or
-  local-to-global claim, any sharply-delimited step. **Adopting an unverified
-  partial result as a building block is the single biggest correctness risk.** When
-  in doubt, submit.
+完整目标定理，以及有独立下游用途的实质引理、构造或公式，准备好自包含证明后可以提交。常规代入、记账恒等式和只服务当前论证的局部步骤留在完整证明中，不把一行推导拆成大量事实。共享记忆里的猜想、例子、反例和结论条目只是探索；用作已审稿支持时需核对实际接受状态。
 
-Choose a substantive mathematical boundary, not the smallest checkable line.
-Routine calculations, substitutions, and bookkeeping identities should normally
-remain internal steps in the proof of a deeper fact. The submitted fact should
-state one mathematically significant conclusion; depth must not be simulated by
-bundling several shallow or unrelated claims. Split supporting claims only when
-they have independent downstream uses, separate proof obligations, or need
-isolated verifier repair.
+## 提交前
 
-Do **not** build on an unverified finding from global memory. A `conclusion` /
-`example` / `counterexample` there is awareness, not a brick — re-derive it as a
-self-contained statement+proof and submit it before relying on it.
+- 陈述自包含：对象、定义、量词、假设和完整结论写清；每个参数有范围。
+- 证明有完整逻辑顺序，不依赖未提供的历史、“上面的结论”或读者猜测。
+- 每个已审稿前驱用真实 fact_id，核对其完整陈述和适用条件；用户问题本身不作实质数学依据。
+- 外部结果给精确陈述、来源、版本、定义和实际应用位置；文献未查到或工具不可用时不能编造引用。
+- 定义局部符号；`glossary_introduces` 保存本命题引入的定义；当前陈述及明确前驱须足以确定非通用记号，不依赖全局词汇表。
+- 不以“显然”“标准”“类似”跳过关键推导；不引入未经证明的更强条件或循环依赖。
+- 先 `fact_search(kind="fact")` 与 `fact_get` 检查重复。已有相同事实时引用，不重复投稿制造进度。
 
-## Before you submit — write an "ugly-proof" fact
+证明可以朴素、详尽，以清楚可核查为优先；“可核查”并不表示未经实际形式化就成为机器证明。
 
-A fact in the fact graph is written in **"ugly-but-rigorous"** form (the operator
-may call it an **"ugly-proof"**). The one goal of
-this form is that the fact is **mechanically checkable for correctness** by a
-reader with no memory and no math intuition (an agent with no recall, a human, the
-verifier). It is allowed — encouraged — to be **ugly**: redundant, machine-flavored,
-verbose. It is **not allowed** to be ambiguous, vague, or context-dependent.
-"Ugly" is the deliberate contrast with a polished write-up, which is a
-downstream concern; here, only mechanical correctness matters.
+## 提交与修复
 
-Concretely, before you submit:
+调用 `fact_submit(statement,proof,predecessors=[...],glossary_introduces={...})`，检查真实返回：
 
-- **Self-contained.** A reader using only this fact + its declared predecessors +
-  the project glossary can decide whether the math is correct. No appeal to chart
-  positions, parse status, project history, or "as we know".
-- **Define every symbol — local ones in the statement.** "Let $X$ be …" inside
-  the statement is the definition of $X$ for this fact; that is what the
-  verifier reads. `glossary_introduces` is only for a *standing* project
-  symbol (an object the whole project keeps using — rare; most facts introduce
-  nothing), one sentence each, never an instance of a family, never universal
-  notation. A symbol already in the project glossary keeps its meaning: reuse
-  it, never redefine it. The verifier rejects an undefined symbol (P6).
-- **Cite every dependency by `fact_id`** — never "by the result above", never the
-  problem statement as a math source.
-- **Every quantifier explicit; every introduced parameter (epsilon, k, …) carries
-  an explicit range.**
-- **No handwave** ("obviously", "easy to see", "routine", "analogously",
-  "by some classical argument") and **no chart-position references** ("as above").
-- **Avoid duplicates.** Use `fact_search` to find an existing fact with the
-  same statement, and `fact_get` to read it; if one exists, cite its `fact_id`
-  instead of re-proving it.
+- `review_pending` 与 task_id：尚未入库。主对话将准确审稿包交给独立原生上下文，以真实运行绑定与宿主工具回执交回完整严格 JSON，再调用 `review_complete`。作者同一上下文不能冒充独立审稿。
+- `accepted=true`、真实 fact_id 且无写入错误：已模型审稿入库，可以按完整假设引用。
+- 拒绝、错误或缺口：阅读实际报告，先修实质错误，再补全部缺口；必要时改换路线。不能因退出码或任务完成忽略 verdict。
+- 服务、来源、网络或写入错误：保持未接受状态，记录原因。需要重试时遵守额度，不自动无限循环，不把技术失败记成数学反例。
 
-## Submit and repair
+反馈与实际任务可通过共享记录及 `task_get` 续接。若认为模型审稿有误，给出具体理由并另行独立复核；在正式接受前仍不绕过门禁直接写事实。反过来，新发现的数学错误也不能因为旧审稿曾通过而忽略。
 
-Call `fact_submit(statement, proof, predecessors=[...], glossary_introduces={...})`.
-Read the result:
+## 形式化
 
-- `accepted: true, fact_id` — the fact is written. **Cite `fact_id`** downstream.
-- `accepted: false, repair_hints` — revise: resolve
-  critical errors first, then all remaining gaps; do not assume the fix is local —
-  change strategy or backtrack if needed; then resubmit. Treat any `wrong` verdict,
-  any critical error, or any gap as failure.
-- `verdict: "error"` — the verify service was unavailable; retry.
-- `accepted: true, write_error` (e.g. a predecessor was revoked) — the fact was not
-  written; re-prove or avoid that predecessor.
-
-Every outcome is auto-logged to global memory (kind `verification`), so the
-feedback is shared — `gm_search` it to learn from others' rejections.
-
-## The verifier is the only correctness authority
-
-If your own reasoning, the main agent's `TASK.md`, or any other LLM calls
-a result correct but `fact_submit` rejects it, the verifier wins. Always. Note the
-disagreement (a `dead_end` finding) and treat the "looks correct" opinion as the
-unreliable signal it was. A non-verifier opinion (including the main agent's) is
-for ideas and directions, never for correctness.
-
-## Tools
-
-- `fact_submit` (the only path to verify a result and write a fact)
-- `fact_search` / `fact_get` (check for an existing fact before submitting)
-- `gm_search` (read others' findings and verification outcomes)
-- the project glossary may be read directly for a known symbol
+`lean_statement` 可记录未证明命题。`lean_check` 要求实际证明与公理审计；中文与 Lean 对应另行独立审查。`lean` 表示完整陈述对应，`lean_proved` 还要求当前有效证明与依赖。读取实际声明、回执、覆盖与新鲜度，不把模型审稿、任务成功或调用者说明当成内核证书。

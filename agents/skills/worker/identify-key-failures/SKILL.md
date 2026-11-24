@@ -1,7 +1,9 @@
 ---
 name: identify-key-failures
-description: Synthesize the common stuck points across failed decomposition plans. Use when the current batch of decomposition plans has failed — whether they failed already at direct proving or only after further attempts.
+description: "Synthesize the common stuck points across failed decomposition plans. Use when the current batch of decomposition plans has failed — whether they failed already at direct proving or only after further attempts."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
 # Identify Key Failures
 
@@ -25,7 +27,7 @@ Read:
    - decomposition patterns that keep breaking
    - search gaps or missing background facts
 4. Summarize what the failures suggest for the next generation of decomposition plans.
-5. When all current decomposition plans have failed and no pattern is leading anywhere, publish the synthesized `dead_end` (below): the main agent reasons or launches exploratory subagents, then delivers a fresh direction in your next `TASK.md`.
+5. When all current decomposition plans have failed and no pattern is leading anywhere, publish the synthesized `dead_end` (below): the current AI may reason further, use the route-planning methods itself, or request a bounded native investigation; save the next question rather than waiting for a resident main session.
 6. Save the synthesized failure knowledge to `failed_paths` so later planning skills can use it.
 7. After recording the failure synthesis, return control to `$propose-subgoal-decomposition-plans`.
 

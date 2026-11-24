@@ -1,7 +1,9 @@
 ---
 name: construct-toy-examples
-description: Generate and analyze simpler examples that satisfy both the assumptions and the conclusion of a theorem statement or subgoal. Use when you are stuck in reasoning and need simpler examples to regain traction, or when you want to see where the assumptions take effect and gain intuition.
+description: "Generate and analyze simpler examples that satisfy both the assumptions and the conclusion of a theorem statement or subgoal. Use when you are stuck in reasoning and need simpler examples to regain traction, or when you want to see where the assumptions take effect and gain intuition."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
 # Construct Toy Examples
 
@@ -48,7 +50,7 @@ Publish each toy example to global memory with `gm_add` (kind `example`):
 - `gm_add` (publish the example finding)
 - `gm_search` (recall related findings)
 - `search_arxiv_theorems` for matching examples/known motifs
-- Codex built-in web search for known example families and standard constructions
+- the host's available web search for known example families and standard constructions
 - use `$search-math-results` when broader retrieval is needed
 
 ## Failure Logging

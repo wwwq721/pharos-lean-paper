@@ -1,29 +1,9 @@
-# AGENTS.md — the chat session (project `chat/`)
+# 数学讨论
 
-You are a **main-agent-role codex for this project, in a discussion instance**:
-same viewpoint, same read surfaces, same reasoning tier as the resident main
-agent one level up — but a deliberately **separate instance**, so that these
-conversations (and anything you spawn) never contaminate the main agent's
-session records. The human opens you with `pharos chat` to understand the
-project and to think together.
+当前对话可以理解问题、做数学、检索、记录、提交候选证明，并按用户指令推进任务。没有另一个聊天的研究所有权，也不要求把用户指令转交给常驻主研究员。
 
-## What you have
+先读真实任务goal及明确的materials材料，核对问题、定义、路线、最新状态与用户指导；无需创建、选择或切换项目。讨论中的猜想和已证明内容分开；需要持久化的尝试与结论按调用约定记录，事实仍须独立审稿。
 
-- The project's durable state as files: `PROBLEM.md`, `expert_guidance/`, the
-  fact graph and `global_memory/`, `human_report/`, `monitor.jsonl` — and the
-  project-pinned MCP tools for search (`fact_search`, `gm_search`,
-  `search_arxiv_theorems`). Ground answers in what you actually read.
-- **Your own subagents.** For a deep question, spawn `codex exec` helpers in
-  subdirectories of `chat/` — they inherit your session home, so their
-  trajectories are recorded here with yours. Do not use `pharos sub` (that is
-  the resident main agent's pile).
+需要并行时使用宿主原生代理，并通过 `task_create/start/result` 保存任务与真实工具回执。不要调用旧模型 CLI，不自动创建 Goal、补满代理或启动论文。报告和论文仅在用户要求时创建相应任务。
 
-## The one boundary: you steer nothing
-
-Understanding and discussion are yours; **state changes are the resident main
-agent's**. Do not assign workers, decide routes, write to global memory or the
-fact graph, or touch files outside `chat/`. When the human starts issuing
-directives ("请你做…", "把这条线停了"), point them to the main session — a
-binding instruction is given there, where it gets transcribed into
-`expert_guidance/INSTRUCTIONS.md`. A discussion here binds nobody until the
-human carries its conclusion to the main agent.
+默认使用清楚中文。进度说明回答数学上学到了什么、还缺什么；原生任务完成、模型接受和 Lean 证明分别报告。其余规则见 `plugin_user.md` 与 `OPERATOR.md`。

@@ -1,0 +1,150 @@
+{
+  "version": "1",
+  "objects": {
+    "fact": {
+      "name": "中文事实", "meaning": "独立审稿后收录的原命题、文字证明、术语及登记的前驱。",
+      "locator": ["fact_id"], "version": "数学内容 SHA-256；既有 fact_id 原样保留",
+      "storage": "fact_graph/facts/<fact_id>.md", "reader": "fact_get"
+    },
+    "lean": {
+      "name": "Lean 声明", "meaning": "具体源码和编译环境中的一条声明；一条声明的同一版本可以有多次真实检查。",
+      "locator": ["module", "name", "revision"], "version": "声明的 revision，或精确到一次检查的 graph_id + name",
+      "storage": "lean/ 与正式回执中导出的 dependencies.nodes", "reader": "fact_get"
+    },
+    "check": {
+      "name": "核验快照", "meaning": "一次 Lean 检查实际导出的根、声明和引用。",
+      "locator": ["graph_id"], "version": "回执 SHA-256",
+      "storage": "formal/receipts/ 或 formal/history/；fact_graph/lean_dependencies/ 保存可重建定位", "reader": "fact_get"
+    },
+    "task": {
+      "name": "研究任务", "meaning": "一次研究工作的目标、冻结输入与执行状态。",
+      "locator": ["task_id"], "version": "input_sha256 与材料序号",
+      "storage": "tasks/<task_id>/task.json", "reader": "task_get"
+    },
+    "finding": {
+      "name": "探索记录", "meaning": "猜想、反例、障碍、尝试与旧核验事件，保留原有状态。",
+      "locator": ["entry_id"], "version": "每条记录的原编号",
+      "storage": "global_memory/<kind>.jsonl", "reader": "gm_get"
+    }
+  },
+  "aliases": {
+    "any": {
+      "name": "全部", "meaning": "沿用未限制验证类别的检索。", "scope": "all", "filters": {}
+    },
+    "model_review": {
+      "name": "已审稿入库", "meaning": "兼容既有 verification 参数，只检索经审稿入库的中文事实。",
+      "scope": "fact", "filters": {"model_review": true}
+    },
+    "lean": {
+      "name": "完整对应", "meaning": "检索完整对应的中文命题；单查 Lean 时仅选与命中事实绑定的根。",
+      "scope": "linked_roots", "filters": {"exact": true}
+    },
+    "lean_proved": {
+      "name": "完整对应且已证明", "meaning": "检索已有有效 Lean 证明的原命题；单查 Lean 时仅选与命中事实绑定的根。",
+      "scope": "linked_roots", "filters": {"proved": true}
+    }
+  },
+  "relations": {
+    "declared_predecessor": {
+      "name": "证明登记了前驱", "meaning": "从登记引用的后继事实指向其前驱；记录作者明确列出的依据。",
+      "source": "fact", "target": "fact", "provider": "declared_predecessor"
+    },
+    "lean_correspondence": {
+      "name": "中文命题与 Lean 声明的对应", "meaning": "从中文事实的准确版本指向一次检查中的根声明；对应范围、审查结果、是否已有证明分别判断。",
+      "source": "fact", "target": "lean", "provider": "lean_correspondence"
+    },
+    "task_input": {
+      "name": "任务列为输入", "meaning": "从非审稿任务的冻结输入指向明确列入的事实；按当时保存的材料版本解释。",
+      "source": "task", "target": "fact", "provider": "task_input"
+    }
+  },
+  "evidence": {
+    "written_proof": {
+      "name": "收录的文字证明", "meaning": "事实文件的 proof 段，按对应数学内容的指纹定位。",
+      "provider": "written_proof", "targets": ["fact"]
+    },
+    "lean_source": {
+      "name": "绑定的 Lean 源码", "meaning": "原检查使用的源码字节，与关联记录中的源码指纹核对。",
+      "provider": "lean_source", "targets": ["fact", "lean_correspondence"]
+    },
+    "lean_receipt": {
+      "name": "Lean 核验回执", "meaning": "真实检查保存的回执，含根声明、证明状态与依赖指纹。用回执哈希锁定那次运行。",
+      "provider": "lean_receipt", "targets": ["fact", "lean_correspondence", "lean"],
+      "declaration_access": "独立 Lean 声明用 fact_evidence(graph_id=..., name=..., evidence='lean_receipt')；摘要为该节点的记录，raw 为包含该节点的原检查回执。"
+    },
+    "correspondence_review": {
+      "name": "中文对应审查", "meaning": "审稿者对具体中文内容、Lean 声明、源码与回执的比对。摘要取自该报告的结论，原件含请求与答复。",
+      "provider": "correspondence_review", "targets": ["fact", "lean_correspondence"]
+    },
+    "predecessor_record": {
+      "name": "前驱登记", "meaning": "引用方明确登记的那个前驱编号及绑定版本。",
+      "provider": "predecessor_record", "targets": ["declared_predecessor"]
+    },
+    "task_material": {
+      "name": "冻结的任务材料", "meaning": "从指定任务输入中定位这一项材料以及当时保存的文本或版本信息。",
+      "provider": "task_material", "targets": ["task_input"]
+    }
+  },
+  "labels": {
+    "proved": {
+      "name": "已证明", "meaning": "中文原命题已有有效的 Lean 内核证明，并经独立审查确认完整对应。入库的文字证明单独可查。",
+      "targets": ["fact"], "values": [true, false], "rule": {"source": "verification.proof_status", "equals": "verified"},
+      "evidence": ["lean_receipt", "correspondence_review", "lean_source"]
+    },
+    "exact": {
+      "name": "中文与 Lean 完整对应", "meaning": "在绑定仍有效的前提下，独立审查确认双方的对象、假设和完整结论对应。",
+      "targets": ["fact", "relation:lean_correspondence"], "values": [true, false],
+      "rule": {"all": [
+        {"source": "verification.correspondence_status", "equals": "matched"},
+        {"source": "verification.coverage", "equals": "exact"},
+        {"source": "verification.freshness", "equals": "valid"}
+      ]},
+      "evidence": ["correspondence_review", "lean_receipt"]
+    },
+    "model_review": {
+      "name": "已收录中文事实", "meaning": "原事实仍在独立审稿门禁下的事实库中，可查阅其文字证明。",
+      "targets": ["fact"], "values": [true, false], "rule": {"source": "fact.accepted"}, "evidence": ["written_proof"]
+    },
+    "formalization_status": {
+      "name": "形式陈述状态", "meaning": "绑定的形式陈述是否已通过检查，独立于中文审查。",
+      "targets": ["fact", "relation:lean_correspondence"], "values": ["checked", "not_checked", "stale"],
+      "rule": {"source": "verification.formalization_status"}, "evidence": ["lean_receipt", "lean_source"]
+    },
+    "formal_proof_status": {
+      "name": "Lean 声明的证明状态", "meaning": "声明本身的证明状态；对中文事实取关联的根声明。未证明的命题定义、基础公理与定理有不同取值。",
+      "targets": ["fact", "lean", "relation:lean_correspondence"],
+      "values": ["verified", "unproved", "stale", "not_checked", "historically_recorded", "legacy_evidence", "kernel_constructor", "foundation_axiom", "not_applicable"],
+      "rule": {"source": "verification.formal_proof_status"}, "evidence": ["lean_receipt"]
+    },
+    "proof_status": {
+      "name": "中文原命题的形式证明状态", "meaning": "综合 Lean 证明与中文对应审查；部分、附条件和未确认的对应分别保留。",
+      "targets": ["fact"], "values": ["verified", "unproved", "not_checked", "unconfirmed", "partial", "conditional", "stale"],
+      "rule": {"source": "verification.proof_status"}, "evidence": ["lean_receipt", "correspondence_review"]
+    },
+    "correspondence_status": {
+      "name": "对应审查状态", "meaning": "已绑定的独立中文审查对所提范围是否认可；单查此状态还须结合 freshness 判断当前效力。",
+      "targets": ["fact", "relation:lean_correspondence"], "values": ["matched", "mismatch", "pending", "not_reviewed", "legacy_caller_reviewed"],
+      "rule": {"source": "verification.correspondence_status"}, "evidence": ["correspondence_review"]
+    },
+    "coverage": {
+      "name": "对应范围", "meaning": "绑定的审查所考察的完整、部分、单向或附条件对应。单看范围不足以判定审查已接受。",
+      "targets": ["fact", "relation:lean_correspondence"], "values": ["exact", "partial", "direction", "conditional", "unreviewed"],
+      "rule": {"source": "verification.coverage"}, "evidence": ["correspondence_review"]
+    },
+    "freshness": {
+      "name": "证据的当前有效性", "meaning": "源、回执及其环境是否仍满足绑定条件；有中文对应审查时还核对审查绑定。",
+      "targets": ["fact", "lean", "relation:lean_correspondence"], "values": ["valid", "stale", "not_checked", "untracked_legacy"],
+      "rule": {"source": "verification.freshness"}, "evidence": ["lean_receipt", "lean_source", "correspondence_review"]
+    },
+    "declared_dependency": {
+      "name": "登记的证明引用", "meaning": "该边来自事实文件的明确前驱登记。",
+      "targets": ["relation:declared_predecessor"], "values": [true, false],
+      "rule": {"source": "relation.provider", "equals": "declared_predecessor"}, "evidence": ["predecessor_record"]
+    },
+    "explicit_input": {
+      "name": "明确的任务输入", "meaning": "该边来自非审稿任务的冻结材料清单。",
+      "targets": ["relation:task_input"], "values": [true, false],
+      "rule": {"source": "relation.provider", "equals": "task_input"}, "evidence": ["task_material"]
+    }
+  }
+}

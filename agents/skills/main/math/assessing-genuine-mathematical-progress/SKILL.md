@@ -1,18 +1,25 @@
 ---
 name: assessing-genuine-mathematical-progress
-description: Evaluate the genuine mathematical progress of one proof approach over its last two hours — new understanding, reduction in difficulty, essential reduction of a key lemma, comparison with prior exploration — with the negative signals and the signals not to overweight; classify as substantial progress, modest but real progress, or lack of progress. Use in every checkpoint and before any allocation decision.
+description: "Evaluate progress over an explicitly chosen interval: new understanding, reduced difficulty, key-lemma progress and comparison with prior obstacles; no automatic timer or staffing rule."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
+
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
 # Assessing Genuine Mathematical Progress
 
-Use this skill to evaluate the mathematical progress of one proof approach — a route on the board, pursued by workers. Consider only content produced in the last two hours along this specific approach.
+Use this skill to evaluate the mathematical progress of one proof approach.
+Choose and state a meaningful comparison interval from actual records; the
+current AI may assess its own mathematics or request an independent opinion.
+There is no fixed two-hour review or automatic allocation.
 
 ## Input Contract
 
 Read, for the one approach under evaluation:
 
 - the route's entry on `ROUTES.md` — its frontier statement before and its history;
-- what its workers produced in the last two hours: verified facts (`fact_search` / `fact_get`), their findings and rejections (`gm_search`, then `gm_get`), their reports;
+- what the current AI and any native tasks produced in the stated interval: verified facts (`fact_search` / `fact_get`), their findings and rejections (`gm_search`, then `gm_get`), their reports;
 - for criterion 4, what earlier explorations of the same approach ran into: the survey (`literature/SURVEY.md`), the swarm's `dead_end` findings, the board's history.
 
 ## Procedure
@@ -28,7 +35,7 @@ Read, for the one approach under evaluation:
 4. Comparison with prior exploration of this approach.
    If this proof strategy has been explored before by others, first search for and summarize the main obstacles encountered by previous attempts. Identify why the approach failed to solve the main problem and where it stalled. Then compare the current progress against those historical sticking points to determine whether meaningful advancement has occurred.
 
-To obtain a more objective assessment, the main agent should invoke one or more subagents to independently evaluate the difficulty of the remaining problem and assess each of the above criteria. The final judgment should classify the work as: substantial progress, modest but real progress, or lack of progress.
+When an independent assessment would materially help and fits the authorized budget, request a native task with a precise question and retain its real run evidence; otherwise assess the explicit criteria yourself. The final judgment should classify the work as: substantial progress, modest but real progress, or lack of progress.
 
 ### Negative Signals
 
@@ -47,7 +54,7 @@ The following should not be treated as evidence of mathematical progress:
 2. The number of newly discovered results or checked examples. 
   Discovering many simple theorems is not useful. The key question is whether a crucial result has been found that substantially lowers the difficulty. Understanding the first 1–2 examples is meaningful; beyond that, what matters is whether a sufficiently representative example has been identified whose proofs can generalize.
 
-A proof approach may show significant progress and then stall, or it may encounter initial obstacles before gradually finding a breakthrough. The evaluation should focus on the progress made within the most recent two hours.
+A proof approach may show significant progress and then stall, or it may encounter initial obstacles before gradually finding a breakthrough. The evaluation should focus on the progress made within the stated comparison interval.
 
 ## Output Contract
 
@@ -55,6 +62,6 @@ One classification per approach — **substantial progress**, **modest but real 
 
 ## Tools
 
-- `fact_search` / `fact_get`, `gm_search` / `gm_get` (the last two hours of the route's facts, findings, and rejections)
-- `pharos sub` (the independent evaluation of the remaining difficulty)
+- `fact_search` / `fact_get`, `gm_search` / `gm_get` (the stated interval's route facts, findings, and rejections)
+- `task_create` with native host dispatch (the independent evaluation of the remaining difficulty)
 - `search_arxiv_theorems` (prior explorations of the same approach)

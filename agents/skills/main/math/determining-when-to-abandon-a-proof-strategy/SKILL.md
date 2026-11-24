@@ -1,7 +1,11 @@
 ---
 name: determining-when-to-abandon-a-proof-strategy
-description: Decide when a proof strategy should be fully abandoned: a definitive counterexample that repair attempts could not overcome, or no progress on the central problem with activity only on trivial cases and lemmas; the warning signs, and the override when recent work directly aids the main proof. Use before killing or parking any route on the board.
+description: "Decide when a proof strategy should be fully abandoned: a definitive counterexample that repair attempts could not overcome, or no progress on the central problem with activity only on trivial cases and lemmas; the warning signs, and the override when recent work directly aids the main proof. Use before killing or parking any route on the board."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
+
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
 # Determining When to Abandon a Proof Strategy
 
@@ -39,10 +43,10 @@ Do not abandon the strategy if recent work contains content that directly aids t
 
 ## Output Contract
 
-The decision on `ROUTES.md` (its format: `$checkpoint`): **dead**, with the condition that applied and what killed it (the counterexample's finding or fact, or the stalled key problem), its workers re-tasked; or **kept**, with the override evidence named. A warning sign alone changes nothing on the board — it triggers the check.
+The decision on `ROUTES.md` (its format: `$checkpoint`): **dead**, with the condition that applied and what killed it (the counterexample's finding or fact, or the stalled key problem), any affected tasks reviewed and cancelled or revised as appropriate; or **kept**, with the override evidence named. A warning sign alone changes nothing on the board — it triggers the check.
 
 ## Tools
 
 - `gm_search` / `gm_get` (the counterexamples, dead ends, and rejections on the route)
 - `fact_search` / `fact_get` (what the route has actually established)
-- `pharos assign` (re-task the route's workers when it is abandoned — `$allocate-workers`)
+- `task_create` (re-task the route's workers when it is abandoned — `$allocate-workers`)

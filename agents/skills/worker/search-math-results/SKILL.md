@@ -1,7 +1,11 @@
 ---
 name: search-math-results
-description: The default literature workflow — find theorems, constructions, examples, counterexamples, and background for the step you are stuck on, and actually read what you find.
+description: "The default literature workflow — find theorems, constructions, examples, counterexamples, and background for the step you are stuck on, and actually read what you find."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
+
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
 # Search Math Results
 
@@ -40,13 +44,12 @@ assignment explicitly asks for negative results.
   beside the PDF), and read the relevant part before relying on the result.
   Later rounds read the saved text — do not re-run extraction on the same
   paper every round. Note in local memory which papers and pages you have read. Look in
-  the project's `../../literature/papers/` first (the main agent's survey
+  the exact `materials/.../literature/papers/` supplied for this task first (the existing survey
   keeps one copy of every paper read, PDF and `.txt`) and read that exact
   path if it is there; never grep a folder recursively as a substitute for
   search.
-- **Check the project's do-not-cite list first** — the "Do not cite /
-  superseded" section of `../../expert_guidance/GUIDANCE.md` (two levels up
-  from your home). A source listed there is off limits whatever the search
+- **Check the supplied do-not-cite list first** — the "Do not cite /
+  superseded" section of the guidance material explicitly named in the task. A source listed there is off limits whatever the search
   returns.
 - **Cite the current version.** Check the latest arXiv version and any
   corrigendum before relying on a stated range or constant. Record the version you used with the reference.

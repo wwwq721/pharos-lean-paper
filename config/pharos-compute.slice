@@ -1,5 +1,5 @@
-# Shared limits for pharos compute jobs. bootstrap.sh installs this unit
-# under ~/.config/systemd/user/.
+# Optional historical systemd slice example; current bootstrap is retired.
+# It is not installed or applied by the HTTP service or host_agent executor.
 [Slice]
 MemoryMax=16G
 MemorySwapMax=0

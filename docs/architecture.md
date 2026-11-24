@@ -1,77 +1,35 @@
-# Architecture
+# 结构与职责
 
-![Pharos architecture](assets/architecture.svg)
+程序结构参考。日常研究从[使用 Pharos](../skill.md)进入，选取单元和修改程序从[修改 Pharos](../modify.md)进入。
 
-## Roles
+当前主对话负责理解用户问题、推理、选择方法和核对结果。Pharos 提供共同服务与持久记录；角色表示本次任务的职责，不划分聊天所有权。
 
-| Role | Responsibility |
+成果、探索、任务和材料均位于所连服务的唯一数据根。`FactGraph` 保存事实并参与查询排序。`lean_check.py` 调用 `lean.py` 执行核验并发布原始 Lean 回执。`formal.py` 登记公共研究声明并读取真实引用、对应记录和证据状态。论文构建和审阅使用准确版本的数学原稿、所引事实和所选回执。
+
+HTTP 服务由 `pharos.api` 提供，MCP 网关通过 `PHAROS_API_URL` 连接它。共同业务与任务状态在 `pharos.service`；客户端通过HTTP v2调用相同操作。统一fact_search/get既读中文事实，也按声明版本或准确快照读取Lean材料；FactGraph不反向依赖形式核验模块。
+
+| 内容 | 作用 |
 | --- | --- |
-| Operations session | Configure the deployment, launch projects, and inspect their processes from the repository root |
-| Project main agent | Organize research routes, assign work, record progress, and coordinate writing |
-| Workers | Develop proofs and submit results for verification |
-| Helpers | Return literature summaries and other advice to the main agent |
-| Proof verifier | Review each submission in a fresh session |
-| Reporter and writing roles | Produce progress reports, paper sections, and paper reviews |
+| 共享记忆 | 猜想、尝试、反例、障碍、失败路线与审稿记录 |
+| 事实图 | 经模型审稿接受的完整命题、证明及 AI 登记的依赖 |
+| Lean 证据 | 实际陈述、证明状态、对应审查与真实引用知识链 |
+| `materials/` | 问题、材料、路线、指导、检查点、报告与论文；普通内容目录 |
+| `tasks/<id>/` | 任务状态、事件、输入输出引用与执行证据 |
 
-Each project has its own main agent. Workers receive direction through `TASK.md`
-and carry unfinished arguments across rounds in their private local memory.
-Helpers' advice can inform research but does not create a verified fact.
+`host_agent` 任务由当前主对话通过宿主原生代理实际派发。创建任务只得到任务包；`task_start` 必须绑定真实运行，`task_result` 保存结果和实际工具回执。服务不会把“自报 worker/verifier”当作原生执行证明。`model_api` 通过配置的 HTTP 模型接口执行，并保留实际响应与错误。
 
-## Routes and checkpoints
+`fact_submit` 保留审稿写入门禁。原生审稿先产生 `review_pending`，由独立上下文完成检查，再经 `review_complete` 核验完整严格 JSON 报告、来源和任务对应后写入。缺失报告、矛盾 verdict、错误、缺口、运行失败或待审状态都不能成为已接受事实。Lean 中文对应审查使用相同异步交接原则。
 
-The main agent keeps `ROUTES.md` as the live record of each approach: its origin,
-status, evidence, obstruction, next question, and worker allocation. Routes from
-expert guidance and the literature survey remain visible alongside the main
-agent's own proposals, including routes that are parked or closed.
+模型审稿不是形式证明。`lean` 只表示实际 Lean 陈述与原命题经独立模型审查完整相同；`lean_proved` 另要求内核证明与依赖证据有效。AI 登记的 `predecessors` 与 Lean 实际表达式引用分别保留。
 
-A checkpoint is a complete, dated audit that includes the route board and the
-established results, missing steps, and next decisions. It is published once;
-later changes go into a new checkpoint. The main agent reads the current board,
-latest checkpoint, and expert guidance when resuming. The running main session
-carries out these reviews according to its contract.
+源码、回执和证据历史是权威材料；索引只缓存可重建的文本、定位和分组，证据标签仍实时核对。自有Lean模块通过import复用，未变且有可信源/产物绑定的模块可复用编译物，Mathlib保持外部依赖。
 
-## Verification and memory
+多个调用者可并行读取或提交任务；具体存储使用锁与原子发布。普通文件协作仍需约定负责人，任务取消不删除历史证据。论文与报告仅在用户要求时创建 `paper` / `report` 任务；`paper_build` 检查已有论文任务 ID。没有证明完成后自动转写作、持续补满代理或自动创建 Goal 的机制。
 
-A worker submits a statement, proof, and predecessor fact IDs through
-`fact_submit`. The gateway calls the verify service, which starts a fresh
-verifier session. On acceptance, the gateway writes the fact; otherwise the
-worker receives feedback and can revise its proof. Outcomes, including service
-errors, are recorded in global memory.
+结果未知或正在取消的执行不自动重试。`task_resolve` 需要匹配原 run_id 的实际停止证据，仅结束为 cancelled；确认原执行已停后才能用 `task_continue` 显式续接，不改变数学验证等级。
 
-| Store | Contents |
-| --- | --- |
-| Worker-local memory | Private notes and unfinished attempts |
-| Global memory | Shared findings, failed approaches, and verification records |
-| Fact graph | Accepted statements and proofs, identified by content and linked by dependencies |
+默认只监听本机。配置中的密钥字段只保存环境变量名；不复制宿主认证或旧会话。跨软件接入和具体提供商的可用性须分别实际验证。
 
-Only accepted facts serve as verified premises. The index service caches
-searches over shared stores, with local indexing as a fallback. Revocation
-first previews dependent facts, then archives the confirmed cascade.
+## 知识查询的边界
 
-MCP permissions govern store tools: main agents may add findings and revoke
-facts but cannot submit facts; workers may submit; readers cannot write;
-verifiers have literature search and read predecessor files directly. Unknown
-roles receive the verifier's tool set. See [CLI and tools](cli-and-tools.md).
-
-## Reports and papers
-
-Reports read the latest checkpoint and the project's facts while research
-continues. Once a target is a fact, the main agent prepares `paper/OUTLINE.tex`
-and assigns sections. Each section writer revises against its own verifier's
-feedback; both sessions resume between rounds. A whole-paper verifier checks
-the assembled argument before final polishing and building the PDF.
-
-Research files, actor homes, session records, and outputs live in
-`runtime/projects/<name>/`; deployment logs and process IDs live separately in
-`runtime/logs/` and `runtime/run/`. Implementation is in `pharos/`, with runtime
-contracts and skills in `agents/` and deployment skills in `.agents/skills/`.
-
-## Trust boundary
-
-The verifier is a language model, so acceptance is not a formal proof
-certificate. Autonomous research sessions bypass Codex approval and sandbox
-checks and use the host account's permissions; use a dedicated environment.
-MCP role permissions do not restrict those processes' direct filesystem access.
-Verify and index services bind to loopback by default and have no authentication
-layer for public network access. Credential storage is described in
-[Configuration](configuration.md).
+[知识目录](knowledge.md) 放在程序包内。catalog 解释版本化定义，query 排序和投影字段，relations 根据登记来源解析端点，evidence 读取并核对单份原件。轻量检索与单条证据读取可以分别使用。服务端给出工具参数和说明，MCP 网关仅需 HTTP 客户端。Lean 的执行与证据模块共用 lean_environment 读取工程、编译器和构建选项；读取已存证据可以独立于执行器。

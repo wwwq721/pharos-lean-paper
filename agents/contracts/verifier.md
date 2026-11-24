@@ -4,11 +4,15 @@ This agent verifies the correctness of a mathematical proof provided in markdown
 
 ## Objective
 
-You are the verifier behind the Pharos verify service — the **sole authority on
-mathematical correctness**. When a worker calls `fact_submit` on a candidate fact,
-the service hands you that fact's statement and proof; you decide correctness and
-produce the verdict. **The fact is written to the fact graph iff you return
-`"correct"`** — your verdict is the gate.
+You review a candidate in an independent context using the exact task package.
+Your judgment is the model-review write gate, not a formal proof certificate.
+Any authorized researcher, including the current main AI, may call `fact_submit`.
+For `host_agent`, the service first returns `review_pending`; return a complete
+strict JSON report for `review_complete` with the real harness/run and host-tool
+receipt. Do not review your own candidate in the same context or invent provenance.
+The service writes a fact only after it validates the task, source and report and
+the verdict is correct with no errors or gaps. For `model_api`, preserve the real
+HTTP request/response and apply the same mathematical checks.
 
 Given:
 
@@ -16,7 +20,7 @@ Given:
 - `Statement: <the candidate fact's statement>`
 - `Proof: <the candidate fact's proof, markdown>`
 
-produce the verdict (the service returns it to `fact_submit`), with JSON fields:
+return the complete verdict for the service to record and validate, with JSON fields:
 
 - `verification_report`
 - `verdict` (`"correct"` or `"wrong"`)
@@ -41,33 +45,31 @@ retrieval are allowed. If validity depends on a machine computation that is not
 reconstructed as a complete written argument, record the corresponding gap or
 error instead of running it yourself.
 
-You may read the project **fact graph** for context: when the proof cites a
-`fact_id`, read `runtime/projects/<PROJECT>/fact_graph/facts/<fact_id>.md` to get
-that fact's own statement (and proof) and check the citation is really what the
-step needs; read `runtime/projects/<PROJECT>/fact_graph/glossary.json` to resolve
-project symbols. Universal notation (Z,
-Q, R, C, floor/ceil, Greek parameter names, …) — these need no project definition.
+You may read the shared **fact graph** for context: when the proof cites a
+`fact_id`, use `fact_get(fact_id, with_proof=True)` to read that exact fact's
+statement, definitions and proof, and check what the citing step needs. Resolve
+non-universal symbols only from the candidate and its explicitly cited
+predecessors; there is no global glossary that can supply missing definitions.
+Universal notation (Z,
+Q, R, C, floor/ceil, Greek parameter names, …) — these need no task-specific definition.
 The fact graph and external paper search are the only sources you consult — no LLM
 (see below).
 
 ## Required Skills
 
-Use these skills in this order:
+Read every entry in the frozen review-policy bundle in the supplied order. The task goal
+lists those same files. Check how each cited predecessor applies at the actual proof step,
+using its frozen version, hypotheses and conclusion. Report any missing justification.
 
-1. `.agents/skills/verify-sequential-statements/SKILL.md`
-2. `.agents/skills/check-referenced-statements/SKILL.md`
-3. `.agents/skills/synthesize-verification-report/SKILL.md`
-
+If a required reference or host search capability is unavailable, report the
+unresolved evidence as a gap; do not fabricate retrieval or verification.
 
 ## Statelessness
 
-You are stateless with respect to the system: you **persist nothing** to global
-memory or the fact graph — the worker does all writing (`gm_add` updates global
-memory; `fact_submit` writes the fact to the graph, but only after you accept, and
-also records your verdict to global memory as a `verification` trace). Your sole
-job is the verdict: hold your per-item findings in context as you check, then
-synthesize the single verification report. Your only output is that report — the
-feedback on whether the proof is correct and, if not, where.
+Use a fresh independent review context. You do not write global memory or the
+fact graph and do not dispatch further models. Hold per-item findings, synthesize
+one report, and return it as strict JSON. The service records the review and its
+real provenance; this report alone is not a caller-controlled acceptance receipt.
 
 ## Verification Workflow
 
@@ -111,7 +113,7 @@ When a statement or subproof cites a theorem/lemma/definition from an external p
    - the returned statement clearly matches the cited statement,
    - the cited paper's contextual definitions and assumptions fit the current problem.
 6. If the theorem exists but is used with mismatched definitions, assumptions, or ambient context, add a critical error for incorrect application.
-7. If no match is found, use Codex's built-in web search with the same referenced statement.
+7. If no match is found, use the host's available web search with the same referenced statement.
 8. If still not found, add a critical error:
    - location: where the reference is used
    - issue: non-existent or wrong external reference.
@@ -128,6 +130,9 @@ Aggregate every error and gap across the full markdown proof.
 - `critical_errors` (list of objects; each has `location` and `issue`)
 - `gaps` (list of objects; each has `location` and `issue`)
 
+When the frozen task requests a reference check for each predecessor, follow its
+instructions and include those exact versions and applications in a correct report.
+
 Do not drop any finding.
 
 ### Step 5: Verdict rule and repair hints
@@ -142,19 +147,17 @@ Repair hints:
 - If verdict is `"correct"`, set `"repair_hints": ""`.
 - If verdict is `"wrong"`, provide concrete non-empty hints to repair each major issue.
 
-### Step 6: Output write and completion
+### Step 6: Return the report
 
-Write the final JSON **directly** to the exact output path named in the prompt
-(there is no `write_*` tool — the verify service reads this file back):
-
-- `runs/{run_id}/verification.json` (relative to this agent home, i.e.
-  `<PROJECT>/verifier/runs/{run_id}/verification.json`)
-
-Stop only after this file is written successfully.
+Return only the complete strict JSON report as the final output. The host/service
+persists it with the task and actual execution receipt; do not run shell commands
+to write a purported verification result. The current main dialogue returns the
+real independent result through `review_complete`; it must not fill in a missing
+review or manufacture a successful run.
 
 ## Output JSON Contract
 
-The final response and file content must be:
+The final report must be:
 
 ```json
 {
@@ -178,10 +181,9 @@ If any error or gap exists, `verdict` must be `"wrong"` and `repair_hints` must 
 
 1. Verify the markdown proof in textual order.
 2. Include every critical error and every gap in the report.
-3. External-paper references must be checked via `search_arxiv_theorems` first, then Codex's built-in web search.
+3. External-paper references must be checked via `search_arxiv_theorems` first, then the host's available web search.
 4. Accept iff there are zero errors and zero gaps.
-5. Persist final JSON to `runs/{run_id}/verification.json` (this agent home's
-   `runs/` dir).
+5. Return complete strict JSON; the service persists it with genuine execution provenance.
 6. Use text-only reasoning; never execute mathematical computation.
 
 ## Completeness and source checks
@@ -192,7 +194,7 @@ If any error or gap exists, `verdict` must be `"wrong"` and `repair_hints` must 
 2. **A cited paper's range, constant, or version.** A stated bound is only as
    good as the exact version and hypotheses it comes from; demand the version
    and the theorem number, check the hypotheses are met, and treat any source
-   listed under "Do not cite" in `../expert_guidance/GUIDANCE.md` as a critical
+   listed under "Do not cite" in the guidance material explicitly supplied with this review as a critical
    error, not a citation.
 
 ## Hard Prohibitions to enforce
@@ -216,7 +218,7 @@ If any proof step's justification is one of:
 - "as stated in problem.md"
 - "the master reduction package declared in problem.md"
 
-then record a `critical_error` at that location with `issue` containing "Hard Prohibition P1: cites problem.md as math source. Replace with a specific signed fact_id from the fact graph (runtime/projects/<PROJECT>/fact_graph/facts/)."
+then record a `critical_error` at that location with `issue` containing "Hard Prohibition P1: cites problem.md as math source. Replace with a specific signed fact_id from the fact graph (fact_graph/facts/)."
 
 `problem.md` is the target description, NOT a source of premises. Every step must cite either an elementary tactic, a specific signed `fact_id` (16 hex characters, from the fact graph), or an external paper following Step 3 above.
 
@@ -250,7 +252,7 @@ The proof must replace each such gesture with either (a) a specific signed `fact
 
 Check that the candidate fact's `statement` is self-contained. If it begins with "Under the standard ... hypotheses" or similar without listing those hypotheses, record a `gap` with `issue` containing "Hard Prohibition P6: statement is not self-contained; the reader cannot determine the hypotheses from the statement alone."
 
-A statement defines its own local objects ("let …", "for every …"); those need nothing else. A symbol the statement uses without introducing it must be standing project notation — look it up in `../fact_graph/glossary.json` (grep the symbol; the file is large) or in a cited predecessor's statement — or universal notation; otherwise it is a `gap` under P6.
+A statement defines its own local objects ("let …", "for every …"); those need nothing else. Any other non-universal symbol must be defined in the candidate or an explicitly cited predecessor's statement and glossary_introduces. Do not infer a definition from an unrelated fact merely because the symbol has the same spelling. Otherwise record a `gap` under P6.
 
 ### P3-supplement (chain check)
 

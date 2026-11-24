@@ -31,21 +31,23 @@ Repository = "https://github.com/frenzymath/Pharos"
 Documentation = "https://github.com/frenzymath/Pharos/tree/main/docs"
 
 [project.scripts]
-pharos = "pharos.orchestration.cli:main"
-codex = "pharos.codex:main"
+pharos-serve = "pharos.api:main"
 
 [project.optional-dependencies]
 gateway = ["mcp"]
+api = ["fastapi", "uvicorn", "pydantic"]
 verify = ["fastapi", "uvicorn", "pydantic"]
 render = ["markdown-it-py", "mdit-py-plugins"]
-dev = ["pytest", "mcp", "fastapi", "uvicorn", "pydantic", "openai",
-       "markdown-it-py", "mdit-py-plugins"]
+paper = ["pypdf==7.0.1", "leanblueprint==0.0.20", "plasTeX==3.1",
+         "plastexdepgraph==0.0.5", "plastexshowmore==0.0.2", "pygraphviz==2.0.4"]
+dev = ["pytest", "mcp", "fastapi", "uvicorn", "pydantic",
+       "markdown-it-py", "mdit-py-plugins", "pypdf"]
 
 [tool.setuptools.packages.find]
 include = ["pharos*"]
 
 [tool.setuptools.package-data]
-pharos = ["**/*.css"]
+pharos = ["**/*.css", "integrations/*.lean", "knowledge/definitions/*.json"]
 
 [tool.pytest.ini_options]
 # Exclude downloaded tools and their tests from collection.

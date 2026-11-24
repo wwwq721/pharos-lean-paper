@@ -1,0 +1,14 @@
+{
+  "version": "3",
+  "extends": "2",
+  "objects": {
+    "blueprint_node": {"name": "Blueprint 数学节点", "meaning": "原稿中具有唯一标签的陈述及明确绑定的证明；保留文稿版本和阶段。", "locator": ["node_id"], "version": "document_id + document_revision + label", "storage": "Blueprint 原稿与文档清单", "reader": "fact_get"},
+    "correspondence_group": {"name": "完整声明组", "meaning": "同一事实版本与全部真实 Lean 声明版本组成的整体；整体对应不分配给各成员。", "locator": ["group_id", "record_revision"], "version": "不可变审查记录字节 SHA-256", "storage": "formal/blueprint/groups/", "reader": "relation_get"}
+  },
+  "relations": {
+    "lean_correspondence": {"name": "中文事实与完整 Lean 声明组的对应", "meaning": "source 为准确事实版本，targets 为全部真实声明端点；group_id 固定完整成员，relation_id 再绑定一次审查版本。单成员也使用 targets。", "source": "fact", "target": "lean", "provider": "lean_correspondence"},
+    "blueprint_fact": {"name": "文稿节点绑定事实", "meaning": "从准确节点指向 manifest 登记并核对的事实版本。", "source": "blueprint_node", "target": "fact", "provider": "blueprint_fact"},
+    "blueprint_lean": {"name": "节点阶段的 Lean 候选关联", "meaning": "从原稿阶段的 lean 登记指向真实解析的声明；不表示中文完整对应或已证明。", "source": "blueprint_node", "target": "lean", "provider": "blueprint_lean"},
+    "blueprint_uses": {"name": "原稿明确引用", "meaning": "从使用节点指向被用节点，保留陈述/证明阶段与 proof_id；不同于 Lean 真实引用。", "source": "blueprint_node", "target": "blueprint_node", "provider": "blueprint_uses"}
+  }
+}

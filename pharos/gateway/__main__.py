@@ -1,10 +1,10 @@
 """Run the pharos gateway as a stdio MCP server: ``python -m pharos.gateway``.
 
-Role is taken from ``PHAROS_ROLE`` (env). Launched from each agent's generated
-``.codex/config.toml`` (main / worker) or the verifier's ``-c`` override.
+Any stdio MCP host may launch this module. ``PHAROS_ROLE`` selects tools and
+``PHAROS_API_URL`` selects the common service; no Codex-specific launcher is needed.
 """
 
-from .server import build_app
+from .adapter import build_app
 
 if __name__ == "__main__":
     build_app().run()

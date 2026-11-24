@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import http.client
 import json
 import urllib.error
 from contextlib import contextmanager
@@ -64,3 +65,10 @@ def test_http_error_yields_error_envelope():
         out = matlas.search("x")
     assert out["results"] == [] and out["count"] == 0
     assert out["error"].startswith("http 403")
+
+
+def test_truncated_response_and_reset_return_empty_results():
+    for exc in (http.client.IncompleteRead(b'[', 9), ConnectionResetError('connection reset')):
+        with _mock_urlopen(raise_exc=exc):
+            result = matlas.search("a complete statement")
+        assert result['count'] == 0 and result['results'] == [] and result['error'].startswith('network:')

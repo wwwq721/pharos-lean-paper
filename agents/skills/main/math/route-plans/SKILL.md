@@ -1,27 +1,24 @@
 ---
 name: route-plans
-description: The route-level loop — propose several materially different decomposition plans for the goal, enter them on the route board, probe each through a worker, and when plans fail synthesize the common stuck points before planning again. Use at the opening once the survey exists, whenever the board has fewer than two credible live routes, and whenever the current plans have failed.
+description: "Compare materially different decomposition routes, test the most informative statements within budget, and synthesize common failure mechanisms; current AI may work directly or use native tasks."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
+
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
 # Route plans
 
-The main-agent form of the worker skill `propose-subgoal-decomposition-plans`:
-the same procedure, one level up. A worker decomposes its assigned statement
-into subgoals; you decompose the **goal** into **routes**, and a route's
-subgoals are what you hand to workers as tasks. Workers keep their own local
-multi-plan thinking inside a route; this skill is about the portfolio.
-
-You do high-level mathematics here — mechanisms, what a route would need,
-why it could work, what would kill it. Everything finer is a worker's: the
-direct consequences of the goal, the screening of a plan by attempting its
-subgoals, the counterexample that would refute a claim. Those are worker
-skills (`obtain-immediate-conclusions`, `direct-proving`,
-`construct-counterexamples`), and a worker's result can become a fact; a
-helper's cannot. **A helper never substitutes for a worker on a statement.**
+This skill compares decomposition routes for the full goal. The current AI
+may perform both high-level planning and detailed proofs or counterexamples.
+Use `obtain-immediate-conclusions`, `direct-proving` and
+`construct-counterexamples` directly or through native host agents as useful.
+A result's eligibility for the fact graph depends on independent review, not on
+whether its author was called main, helper or worker.
 
 ## Input
 
-- the goal, quoted from `PROBLEM.md`, and the expert's direction
+- the goal, quoted from the current task or its explicitly supplied problem text, and the expert's direction
   (`expert_guidance/GUIDANCE.md` — its recommended strategies are routes
   before anything else is);
 - `literature/SURVEY.md` — the technique inventory and the candidate routes
@@ -30,8 +27,8 @@ helper's cannot. **A helper never substitutes for a worker on a statement.**
   `dead_end`, `obstacle` (`gm_search`, then `gm_get` the ones that matter)
   and the verified facts that constrain the problem (`fact_search`). If the
   goal's shape is still unclear — its equivalent forms, what any proof must
-  respect — assign a worker to derive the immediate conclusions first (its
-  `obtain-immediate-conclusions` skill) rather than deriving them yourself;
+  respect — derive the immediate consequences yourself or assign a precise native task, using the
+  `obtain-immediate-conclusions` method;
 - the route board, `ROUTES.md`: what is live, parked, dead, and why.
 
 ## Procedure
@@ -50,13 +47,12 @@ helper's cannot. **A helper never substitutes for a worker on a statement.**
      avoid, and how;
    - the first statement that would show it is working, and the decisive
      obstacle you expect.
-4. Choose each plan's **probe**: the one statement whose outcome would tell
-   the most — usually the first load-bearing subgoal, or the claim the whole
-   mechanism rests on — and assign it to a worker as a full task
-   (`$allocate-workers`). The worker screens the plan the way its skills
-   say: attempt it directly, hunt for a counterexample when it blocks,
-   report the stuck points. You read the outcome; you do not attempt the
-   subgoal yourself and you do not have a helper attempt it.
+4. Choose a plan's **probe**: the statement whose outcome would tell the most,
+   usually a load-bearing subgoal. Attempt it yourself or create a bounded
+   `task_create` assignment and dispatch through the host. Try a direct proof,
+   then a focused counterexample or obstruction analysis when appropriate.
+   Record the outcome and stuck points. Probe routes according to value and
+   available budget; do not dispatch every plan automatically.
 5. A claim a plan rests on that feels fragile is tested the same way: a
    worker's task to construct a counterexample (its
    `construct-counterexamples` skill), before anything stands on the claim.
@@ -90,7 +86,7 @@ carrying these fields:
 Then enter each plan on `ROUTES.md` (its format: the `checkpoint` skill) with its
 origin — expert-recommended, from the survey, or your own — its status, and
 its probe (which worker, which statement). A plan that is never entered on
-the board does not exist for the project.
+the board does not exist for the current research.
 
 ## Reading a probe
 
@@ -163,7 +159,6 @@ information: a worker on the immediate conclusions or on a toy example, or
 - `gm_add` (publish the plan findings) · `gm_search` / `gm_get` (recall the
   examples, counterexamples, and dead ends the plans build on) ·
   `fact_search` / `fact_get` · `search_arxiv_theorems`
-- `pharos assign` (the probe, and every subgoal, as a worker's task)
-- `pharos sub` only for a digest you need first (what do the dead ends on
-  route X have in common; what does paper Y's method require) — reading,
-  never the mathematics
+- `task_create/start/result` for optional native probes with real run evidence
+- `task_create` for an optional digest you need first (what do the dead ends on
+  route X have in common; what does paper Y's method require); native tasks may also develop precise mathematical arguments

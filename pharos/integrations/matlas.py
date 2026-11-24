@@ -14,6 +14,7 @@ Env:
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import urllib.error
@@ -63,6 +64,8 @@ def search(query: str, num_results: int = 10, timeout: int = _DEFAULT_TIMEOUT) -
         return {"query": q, "count": 0, "results": [], "endpoint": _URL, "error": f"network: {e.reason}"}
     except (TimeoutError, json.JSONDecodeError, ValueError) as e:
         return {"query": q, "count": 0, "results": [], "endpoint": _URL, "error": f"{type(e).__name__}: {e}"}
+    except (http.client.HTTPException, OSError) as e:
+        return {"query": q, "count": 0, "results": [], "endpoint": _URL, "error": f"network: {e}"}
 
     if not isinstance(data, list):
         return {"query": q, "count": 0, "results": [], "endpoint": _URL,

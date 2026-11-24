@@ -4,14 +4,24 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from typing import List
 
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u3400-\u4dbf\u4e00-\u9fff]+")
 
 
 def tokenize(text: str) -> List[str]:
-    return _TOKEN_RE.findall(text.lower())
+    # Preserve English tokens; CJK characters and bigrams also support Chinese
+    # keywords inside unspaced prose. NFKC makes F₂ and full-width text searchable.
+    tokens: List[str] = []
+    for word in _TOKEN_RE.findall(unicodedata.normalize("NFKC", text).lower()):
+        if "\u3400" <= word[0] <= "\u9fff":
+            tokens.extend(word)
+            tokens.extend(word[i:i + 2] for i in range(len(word) - 1))
+        else:
+            tokens.append(word)
+    return tokens
 
 
 def bm25_scores(

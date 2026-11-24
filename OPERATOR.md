@@ -1,25 +1,3 @@
-# Operator preferences
+# Pharos 使用约定
 
-The setup session fills in this file for the deployment. Project sessions
-read it through a link in their project directory. Keep preferences current;
-store credentials in the ignored `config/pharos.env` file.
-
-## Operator
-
-- **Name / how to address:** Not set.
-- **Language:** Not set.
-- **Timezone:** Not set.
-
-## Standing preferences
-
-- **Notifications:** Not set.
-- **Default worker roster:** Not set; use the CLI default unless specified.
-
-## Per-project pointers
-
-Add the project name and location of its records when needed. Each project's
-problem is stored in `runtime/projects/<project>/PROBLEM.md`.
-
-## Notes
-
-Record any additional deployment preferences here.
+连接服务与开展研究见[使用 Pharos](skill.md)。程序更新、组件发布和回退见[修改 Pharos](modify.md)。站点的项目目录、模型、执行权限和证明工具链按实际安装配置。

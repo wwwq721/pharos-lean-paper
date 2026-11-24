@@ -1,7 +1,9 @@
 ---
 name: construct-counterexamples
-description: Construct candidate counterexamples to test a proposed conjecture, lemma, or intermediate claim by keeping the assumptions true while making the claimed conclusion fail. Use when a proposed conjecture/claim feels fragile or unproved, or when you are stuck in reasoning and want to see where the assumptions take effect and gain intuition.
+description: "Construct candidate counterexamples to test a proposed conjecture, lemma, or intermediate claim by keeping the assumptions true while making the claimed conclusion fail. Use when a proposed conjecture/claim feels fragile or unproved, or when you are stuck in reasoning and want to see where the assumptions take effect and gain intuition."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
 # Construct Counterexamples
 
@@ -72,7 +74,7 @@ Do this whenever the constructed example is useful enough to test future claims 
 
 - `gm_add` (publish counterexample / dead_end / example findings)
 - `gm_search` (recall stored counterexamples to reuse against new claims)
-- Codex built-in web search and `search_arxiv_theorems` to find standard counterexample patterns
+- the host's available web search and `search_arxiv_theorems` to find standard counterexample patterns
 
 ## Failure Logging
 

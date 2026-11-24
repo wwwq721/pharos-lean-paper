@@ -1,0 +1,1959 @@
+{
+  "schema": 1,
+  "modules": {
+    "platform": {
+      "title": "平台、请求上下文与发行资源",
+      "interface": 1,
+      "contract": "提供跨平台进程和文件锁、原子写入、受限数据路径、请求上下文、已加载程序版本和已登记资源定位。前台及后台工作持共用数据访问租约；合作发布协议2以独占租约、根外维护记录、任务排空、准确原件版本及备份协调Pharos和参与AI，可原位维护或按需整代替换，不阻止无关应用直接改目录，不新建全树ACL。旧协议1权限恢复只处理真实遗留并须显式接续。",
+      "requires": {},
+      "optional_requires": {
+        "configuration": 1,
+        "http_api": 1,
+        "service": 1,
+        "fact_store": 1,
+        "text_search": 1,
+        "exploration_notes": 1,
+        "literature_search": 1,
+        "knowledge_query": 1,
+        "knowledge_rules": 1
+      },
+      "files": [
+        "pharos/__init__.py",
+        "pharos/platform.py",
+        "pharos/maintenance.py",
+        "pharos/publication_inventory.py",
+        "pharos/publication_windows.py",
+        "pharos/data_publication.py",
+        "scripts/publish-data.py",
+        "scripts/install-windows.py",
+        "pharos/request.py",
+        "pharos/core/_util.py",
+        "pharos/core/blueprint_identity.py",
+        "pharos/resources.py",
+        "pharos/release_runtime.py",
+        "pharos/core/__init__.py",
+        "pharos/integrations/__init__.py",
+        "pharos/orchestration/__init__.py"
+      ],
+      "imports": [
+        "pharos.platform",
+        "pharos.maintenance",
+        "pharos.publication_inventory",
+        "pharos.data_publication",
+        "pharos.request",
+        "pharos.core._util",
+        "pharos.core.blueprint_identity",
+        "pharos.resources",
+        "pharos.release_runtime"
+      ],
+      "entrypoints": [
+        "pharos.platform.file_lock, terminate_process_tree",
+        "pharos.maintenance.DataAccess.request",
+        "scripts/publish-data.py inventory, begin-edit, begin, position, legacy-acl-status, adopt-cooperative, serve-private, activate, recover, rollback, finish-rollback",
+        "pharos.core._util.atomic_text, data_path, decode_json",
+        "pharos.core.blueprint_identity.node_id, correspondence_group_id, canonical_bytes",
+        "pharos.request.CURRENT",
+        "pharos.release_runtime.bind_installation, module_specs, startup_release",
+        "pharos.resources.route_files, guidance",
+        "scripts/install-windows.py"
+      ],
+      "checks": [
+        "pharos/tests/test_platform.py",
+        "pharos/tests/test_data_publication.py",
+        "pharos/tests/test_module_boundaries.py",
+        "scripts/tests/test_windows_deployment.py"
+      ],
+      "calls": []
+    },
+    "configuration": {
+      "calls": [
+        {
+          "provider": "platform",
+          "target": "pharos.core._util:decode_json",
+          "positional": 1,
+          "keywords": []
+        }
+      ],
+      "title": "配置读取",
+      "interface": 1,
+      "contract": "把显式 JSON、数据根与 Lean 环境设置传入进程。配置文件中的真实路径、宿主连接与环境变量取值由操作员管理。",
+      "requires": {
+        "platform": 1
+      },
+      "files": [
+        "pharos/config.py"
+      ],
+      "imports": [
+        "pharos.config"
+      ],
+      "entrypoints": [
+        "pharos.config.load；pharos.api.main 在构造 ResearchService 前调用"
+      ],
+      "checks": [
+        "pharos/tests/test_api_transport.py",
+        "scripts/tests/test_windows_deployment.py"
+      ]
+    },
+    "text_search": {
+      "title": "本地中英文文本检索评分",
+      "interface": 1,
+      "contract": "tokenize 将 Unicode 文本分词，bm25_scores 对调用者给定的文档计算与原数组对齐的分数。事实、探索、联合查询都复用这一接口。",
+      "requires": {
+        "platform": 1
+      },
+      "files": [
+        "pharos/core/bm25.py"
+      ],
+      "imports": [
+        "pharos.core.bm25"
+      ],
+      "entrypoints": [
+        "pharos.core.bm25.tokenize, bm25_scores"
+      ],
+      "checks": [
+        "pharos/core/tests/test_chinese_search.py",
+        "pharos/core/tests/test_core.py"
+      ],
+      "calls": []
+    },
+    "fact_store": {
+      "calls": [
+        {
+          "provider": "text_search",
+          "target": "pharos.core.bm25:tokenize",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "text_search",
+          "target": "pharos.core.bm25:bm25_scores",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "platform",
+          "target": "pharos.platform:file_lock",
+          "positional": 1,
+          "keywords": []
+        }
+      ],
+      "title": "中文事实原件、版本与核验日志",
+      "interface": 1,
+      "contract": "FactGraph 和 FactFiles 按 fact_id 及正文版本解析新旧原件、前驱和历史。FindingJournal 追加真实审查等记录，探索检索可以单独停用。改变文件格式或编号时同步所有读取者，沿用既有事实身份。",
+      "requires": {
+        "platform": 1,
+        "text_search": 1
+      },
+      "files": [
+        "pharos/core/schema.py",
+        "pharos/core/fact_files.py",
+        "pharos/core/factgraph.py",
+        "pharos/core/journal.py"
+      ],
+      "imports": [
+        "pharos.core.schema",
+        "pharos.core.fact_files",
+        "pharos.core.factgraph",
+        "pharos.core.journal"
+      ],
+      "entrypoints": [
+        "pharos.core.FactGraph",
+        "pharos.core.fact_files.FactFiles",
+        "pharos.core.journal.FindingJournal"
+      ],
+      "checks": [
+        "pharos/core/tests/test_fact_sections.py",
+        "pharos/core/tests/test_shared_identity.py",
+        "pharos/tests/test_reviewed_fact_roundtrip.py",
+        "pharos/core/tests/test_parallel_stores.py"
+      ],
+      "discovery": {
+        "fact_store": {}
+      }
+    },
+    "exploration_notes": {
+      "calls": [
+        {
+          "provider": "text_search",
+          "target": "pharos.core.bm25:bm25_scores",
+          "positional": 2,
+          "keywords": []
+        }
+      ],
+      "title": "探索记录检索与写入",
+      "interface": 1,
+      "contract": "GlobalMemory 读取共享日志，保存猜想、尝试、障碍和反例。停用 gm_* 后事实与独立核验日志继续工作。",
+      "requires": {
+        "platform": 1,
+        "text_search": 1,
+        "fact_store": 1
+      },
+      "discovery": {
+        "exploration_notes": {}
+      },
+      "files": [
+        "pharos/core/global_memory.py"
+      ],
+      "imports": [
+        "pharos.core.global_memory"
+      ],
+      "entrypoints": [
+        "pharos.gateway.server._gm → GlobalMemory；gm_add/search/get"
+      ],
+      "checks": [
+        "pharos/tests/test_optional_components.py",
+        "pharos/core/tests/test_core.py"
+      ]
+    },
+    "literature_search": {
+      "title": "外部文献线索",
+      "interface": 1,
+      "contract": "search(query,num_results) 返回文献陈述、编号和来源，网络故障保留错误结果。更换外部查询实现须保留字段与故障语义。",
+      "requires": {
+        "platform": 1
+      },
+      "discovery": {
+        "literature_search": {}
+      },
+      "files": [
+        "pharos/integrations/matlas.py"
+      ],
+      "imports": [
+        "pharos.integrations.matlas"
+      ],
+      "entrypoints": [
+        "pharos.gateway.server.search_arxiv_theorems → pharos.integrations.matlas.search"
+      ],
+      "checks": [
+        "pharos/tests/test_optional_components.py",
+        "pharos/integrations/tests/test_integrations.py"
+      ],
+      "calls": []
+    },
+    "task_materials": {
+      "calls": [
+        {
+          "provider": "fact_store",
+          "target": "pharos.core.fact_files:FactFiles.resolve_fact",
+          "positional": 3,
+          "keywords": [
+            "path"
+          ]
+        },
+        {
+          "provider": "fact_store",
+          "target": "pharos.core.fact_files:FactFiles.identify",
+          "positional": 2,
+          "keywords": [
+            "origin_root"
+          ]
+        }
+      ],
+      "title": "任务存储与冻结材料",
+      "interface": 1,
+      "contract": "TaskStore 保存状态、事件、结果及幂等指纹。TaskMaterials 冻结和复核文本、普通文件与按字节绑定的原件；选择事实及其历史版本时调用事实原件组件。",
+      "requires": {
+        "platform": 1
+      },
+      "files": [
+        "pharos/tasks.py",
+        "pharos/materials.py"
+      ],
+      "imports": [
+        "pharos.tasks",
+        "pharos.materials"
+      ],
+      "entrypoints": [
+        "pharos.tasks.TaskStore, digest, paper_requirements",
+        "pharos.materials.TaskMaterials.freeze, verified"
+      ],
+      "checks": [
+        "pharos/tests/test_material_bindings.py",
+        "pharos/tests/test_shared_store.py",
+        "pharos/tests/test_service_regressions.py"
+      ],
+      "optional_requires": {
+        "fact_store": 1
+      }
+    },
+    "knowledge_rules": {
+      "title": "版本化的知识对象、关系、标签和证据定义",
+      "interface": 1,
+      "contract": "versions.json 登记不可变发行版本和摘要；每一版含 objects、relations、labels、evidence、aliases。复用已有信号和读者可只发布定义，新信号或读者须配套查询模块。退役条目保留旧版解释。",
+      "requires": {
+        "knowledge_query": 1
+      },
+      "files": [
+        "pharos/knowledge/definitions/1.json",
+        "pharos/knowledge/definitions/2.json",
+        "pharos/knowledge/definitions/versions.json",
+        "pharos/knowledge/definitions/3.json"
+      ],
+      "imports": [],
+      "entrypoints": [
+        "pharos.knowledge.catalog.get_catalog/load_catalog",
+        "python -m pharos.knowledge publish VERSION",
+        "knowledge_catalog(section,key,schema_version)"
+      ],
+      "checks": [
+        "pharos/tests/test_knowledge_releases.py",
+        "pharos/tests/test_knowledge_relations.py"
+      ],
+      "calls": []
+    },
+    "knowledge_query": {
+      "calls": [
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.registry:legacy_paper_ids",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.registry:is_paper_document",
+          "positional": 2,
+          "keywords": [
+            "manifest",
+            "legacy_ids"
+          ]
+        },
+        {
+          "provider": "fact_store",
+          "target": "pharos.core.factgraph:FactGraph.search",
+          "positional": 2,
+          "keywords": [
+            "limit",
+            "formal_entries",
+            "include_facts",
+            "defer_empty_statements",
+            "unavailable"
+          ]
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:verification_info",
+          "positional": 2,
+          "keywords": [
+            "raw",
+            "record",
+            "include_review"
+          ]
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:current_declaration",
+          "positional": 3,
+          "keywords": [
+            "include_checks",
+            "include_stale"
+          ]
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:declaration_entries",
+          "positional": 1,
+          "keywords": [
+            "include_internal",
+            "defer_validation"
+          ]
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:declaration_get",
+          "positional": 4,
+          "keywords": [
+            "offset",
+            "limit",
+            "fields"
+          ]
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:snapshot_get",
+          "positional": 3,
+          "keywords": [
+            "offset",
+            "limit",
+            "fields"
+          ]
+        },
+        {
+          "provider": "lean_evidence",
+          "target": "pharos.integrations.formal_records:check_review_binding",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "lean_evidence",
+          "target": "pharos.integrations.formal_records:check_receipt_binding",
+          "positional": 4,
+          "keywords": []
+        },
+        {
+          "provider": "lean_evidence",
+          "target": "pharos.integrations.formal_records:read_bound_json",
+          "positional": 3,
+          "keywords": []
+        }
+      ],
+      "title": "按需查询、关系和证据读取",
+      "interface": 1,
+      "contract": "按知识库原件、冻结记录及已保存回执读取事实、声明、对应组和历史证据。查询活动文稿中的节点、引理与引用时调用 Blueprint。论文文稿用准确定位查阅，研究文稿可直接检索。知识库查询不运行 Lean，也不依赖活动文稿判断已保存的命题对应证据。",
+      "requires": {
+        "platform": 1,
+        "knowledge_rules": 1,
+        "fact_store": 1,
+        "text_search": 1,
+        "task_materials": 1,
+        "lean_correspondence": 1,
+        "lean_evidence": 1
+      },
+      "optional_requires": {
+        "blueprint": 1
+      },
+      "files": [
+        "pharos/knowledge/__init__.py",
+        "pharos/knowledge/__main__.py",
+        "pharos/knowledge/catalog.py",
+        "pharos/knowledge/query.py",
+        "pharos/knowledge/facts.py",
+        "pharos/knowledge/relations.py",
+        "pharos/knowledge/evidence.py",
+        "pharos/knowledge/declaration_evidence.py",
+        "pharos/knowledge/errata.py",
+        "pharos/knowledge/groups.py",
+        "pharos/knowledge/blueprint.py",
+        "pharos/knowledge/lemma_catalogue.py",
+        "pharos/knowledge/task_inputs.py"
+      ],
+      "imports": [
+        "pharos.knowledge.catalog",
+        "pharos.knowledge.query",
+        "pharos.knowledge.relations",
+        "pharos.knowledge.evidence",
+        "pharos.knowledge.declaration_evidence",
+        "pharos.knowledge.groups",
+        "pharos.knowledge.blueprint",
+        "pharos.knowledge.lemma_catalogue",
+        "pharos.knowledge.task_inputs"
+      ],
+      "entrypoints": [
+        "pharos.gateway.server.fact_search, fact_get, knowledge_catalog, relation_list, relation_get, fact_evidence",
+        "pharos.knowledge.catalog.SIGNALS",
+        "pharos.knowledge.relations.RELATION_PROVIDERS",
+        "pharos.knowledge.evidence.EVIDENCE_PROVIDERS",
+        "docs/knowledge.md",
+        "pharos.knowledge.lemma_catalogue 派生节点正文、证明与 uses",
+        "pharos.knowledge.task_inputs.scan_inputs"
+      ],
+      "checks": [
+        "pharos/tests/test_knowledge_query.py",
+        "pharos/tests/test_knowledge_relations.py",
+        "pharos/tests/test_knowledge_releases.py",
+        "pharos/tests/test_material_bindings.py",
+        "pharos/tests/test_blueprint_knowledge.py",
+        "pharos/tests/test_public_group_relations.py"
+      ],
+      "discovery": {
+        "knowledge_query": {}
+      }
+    },
+    "lean_environment": {
+      "title": "Lean 环境与模块身份",
+      "interface": 1,
+      "contract": "读取指定 Lake 工程、工具链、自有库、编译选项及既有搜索路径，执行与证据复核共用同一解释。升级 Lean/Mathlib 是独立环境操作。",
+      "requires": {
+        "platform": 1
+      },
+      "files": [
+        "pharos/integrations/lean_environment.py"
+      ],
+      "imports": [
+        "pharos.integrations.lean_environment"
+      ],
+      "entrypoints": [
+        "pharos.integrations.lean_environment.project_build_metadata, library_specs, build_configuration, cached_import_paths",
+        "pharos.integrations.lean_environment.literal_include_paths, module_binding"
+      ],
+      "checks": [
+        "pharos/integrations/tests/test_lean_bridge.py",
+        "pharos/integrations/tests/test_lean_evidence.py"
+      ],
+      "calls": []
+    },
+    "lean_evidence": {
+      "calls": [
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:project_build_metadata",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:literal_include_paths",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:module_binding",
+          "positional": 5,
+          "keywords": [
+            "version",
+            "literal_includes"
+          ]
+        }
+      ],
+      "title": "独立 Lean 回执验证",
+      "interface": 1,
+      "contract": "capture、validate 核对回执绑定的源码、产物、导入、静态源码附件和环境；以准确路径和摘要读取及核对原回执、图和声明身份。读已发布证据不调用编译器或查询知识索引。新回执格式须保留旧版可核对的含义并配套生产端。",
+      "requires": {
+        "platform": 1,
+        "lean_environment": 1
+      },
+      "files": [
+        "pharos/integrations/lean_evidence.py",
+        "pharos/integrations/formal_records.py"
+      ],
+      "imports": [
+        "pharos.integrations.lean_evidence",
+        "pharos.integrations.formal_records"
+      ],
+      "entrypoints": [
+        "pharos.integrations.lean_evidence.capture, validate, CheckFiles, graph_id, declaration_identity",
+        "pharos.integrations.formal_records.read_exact_snapshot, load_receipt_snapshot, snapshot_status"
+      ],
+      "checks": [
+        "pharos/integrations/tests/test_lean_evidence.py",
+        "pharos/integrations/tests/test_formal_link.py"
+      ]
+    },
+    "lean_execution": {
+      "calls": [
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:toolchain_matches",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:project_build_metadata",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:cached_import_paths",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "lean_evidence",
+          "target": "pharos.integrations.lean_evidence:capture",
+          "positional": 4,
+          "keywords": [
+            "loaded_artifacts",
+            "source_roots",
+            "budget",
+            "inventory"
+          ]
+        }
+      ],
+      "title": "Lean 执行与依赖提取器",
+      "interface": 1,
+      "contract": "check_declaration 独立核验实际 Lean 源码和目标声明；check_file 执行锁定工具链、提取真实声明和导入并发布原始回执。研究核验可准备自有模块。文稿专用核验对共享缓存和产物只读，原回执按准确定位读取。lean_dependencies.lean 与 Python 提取协议共同发布。项目证明、Mathlib 和编译产物属于外部研究环境。",
+      "requires": {
+        "platform": 1,
+        "lean_environment": 1,
+        "lean_evidence": 1
+      },
+      "discovery": {
+        "lean_execution": {
+          "files": [
+            "pharos/integrations/lean_dependencies.lean"
+          ]
+        }
+      },
+      "files": [
+        "pharos/integrations/lean.py",
+        "pharos/integrations/lean_check.py",
+        "pharos/integrations/lean_dependencies.lean"
+      ],
+      "imports": [
+        "pharos.integrations.lean",
+        "pharos.integrations.lean_check"
+      ],
+      "entrypoints": [
+        "pharos.integrations.lean_check.check_declaration → pharos.integrations.lean.check_file",
+        "lean.py 读取同目录 lean_dependencies.lean 中 #pharos_dependencies_v1"
+      ],
+      "checks": [
+        "pharos/integrations/tests/test_lean_bridge.py",
+        "pharos/tests/test_optional_components.py"
+      ]
+    },
+    "lean_correspondence": {
+      "calls": [
+        {
+          "provider": "fact_store",
+          "target": "pharos.core.factgraph:FactGraph.verification_record",
+          "positional": 2,
+          "keywords": [
+            "strict"
+          ]
+        },
+        {
+          "provider": "lean_execution",
+          "target": "pharos.integrations.lean_check:check_deadline",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "lean_execution",
+          "target": "pharos.integrations.lean_check:confirm_check_inputs",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint:parse_document",
+          "positional": 2,
+          "keywords": [
+            "deadline"
+          ]
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.checks:check_blueprint_node",
+          "positional": 1,
+          "keywords": [
+            "document",
+            "node_id",
+            "source",
+            "theorem",
+            "stage",
+            "proof_id",
+            "mode",
+            "timeout",
+            "deadline",
+            "publish_declaration",
+            "publisher"
+          ]
+        },
+        {
+          "provider": "lean_evidence",
+          "target": "pharos.integrations.formal_records:read_exact_snapshot",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:project_lock",
+          "positional": 1,
+          "keywords": [
+            "source_root"
+          ]
+        }
+      ],
+      "title": "中文陈述对应、形式快照与证据绑定",
+      "interface": 1,
+      "contract": "登记公共研究声明，按已有原回执发现脱离知识库执行的核验，按完整事实与声明版本组独立审查并保存历史。通过 Lean 证据组件核对准确的形式快照及原回执，历史记录沿用已冻结版本和原索引约定。",
+      "requires": {
+        "platform": 1,
+        "fact_store": 1,
+        "lean_evidence": 1,
+        "lean_environment": 1
+      },
+      "optional_requires": {
+        "lean_execution": 1,
+        "blueprint": 1
+      },
+      "files": [
+        "pharos/integrations/formal.py"
+      ],
+      "imports": [
+        "pharos.integrations.formal"
+      ],
+      "entrypoints": [
+        "pharos.integrations.formal.check_blueprint_node, publish_declaration_check, prepare_blueprint_group, review_blueprint_group, declaration_get, read_snapshot"
+      ],
+      "checks": [
+        "pharos/integrations/tests/test_formal_link.py",
+        "pharos/integrations/tests/test_formal_knowledge.py",
+        "pharos/integrations/tests/test_shared_formal.py",
+        "pharos/tests/test_formal_publication_gate.py"
+      ],
+      "discovery": {
+        "lean_correspondence": {}
+      }
+    },
+    "mathematical_review": {
+      "title": "数学审稿规则与审稿人必读材料",
+      "interface": 2,
+      "contract": "预检、冻结审稿合同和按顺序送达的检查技能、逐项引用核对属于同一套版本。复核按该任务冻结的目标、顺序和原文校验，第 1 版历史布局按其原约定读取。事实发布与中文对应提交还经过共同服务的真实执行与结果绑定。",
+      "requires": {
+        "platform": 1,
+        "task_materials": 1
+      },
+      "routes": {
+        "verifier": [
+          "agents/contracts/verifier.md",
+          "agents/skills/verify/verify-sequential-statements/SKILL.md",
+          "agents/skills/verify/check-referenced-statements/SKILL.md",
+          "agents/skills/verify/synthesize-verification-report/SKILL.md"
+        ]
+      },
+      "discovery": {
+        "mathematical_review": {
+          "routes": [
+            "mathematical_review/verifier"
+          ]
+        }
+      },
+      "files": [
+        "pharos/verify/__init__.py",
+        "pharos/verify/prechecks.py",
+        "pharos/verify/policy.py",
+        "agents/contracts/verifier.md",
+        "agents/skills/verify/verify-sequential-statements/SKILL.md",
+        "agents/skills/verify/check-referenced-statements/SKILL.md",
+        "agents/skills/verify/synthesize-verification-report/SKILL.md"
+      ],
+      "imports": [
+        "pharos.verify.prechecks",
+        "pharos.verify.policy"
+      ],
+      "entrypoints": [
+        "pharos.verify.policy.freeze_policy, validate_policy, check_references；ResearchService._review 和 review_complete 使用同一冻结包"
+      ],
+      "checks": [
+        "pharos/tests/test_material_bindings.py",
+        "pharos/tests/test_optional_components.py",
+        "pharos/verify/tests/test_prechecks.py",
+        "pharos/verify/tests/test_policy_versions.py"
+      ],
+      "calls": []
+    },
+    "model_api": {
+      "title": "直接模型 API 执行器",
+      "interface": 1,
+      "contract": "run 通过回调获取允许的工具、记录事件和检查取消。协议、重试边界和实际返回结果在此处理，独立审稿判定由共同服务完成。外部账号与密钥另行配置。",
+      "requires": {
+        "platform": 1
+      },
+      "discovery": {
+        "model_api": {}
+      },
+      "files": [
+        "pharos/executors/__init__.py",
+        "pharos/executors/model_api.py"
+      ],
+      "imports": [
+        "pharos.executors.model_api"
+      ],
+      "entrypoints": [
+        "pharos.service.ResearchService._api_run → pharos.executors.model_api.run"
+      ],
+      "checks": [
+        "pharos/executors/tests/test_model_api.py",
+        "pharos/tests/test_service.py",
+        "pharos/tests/test_optional_components.py"
+      ],
+      "calls": []
+    },
+    "service": {
+      "calls": [
+        {
+          "provider": "fact_store",
+          "target": "pharos.core.factgraph:FactGraph.add",
+          "positional": 1,
+          "keywords": [
+            "author",
+            "statement",
+            "proof",
+            "predecessors",
+            "glossary_introduces",
+            "intuition",
+            "external_refs",
+            "reviewed_predecessors",
+            "exact_reuse"
+          ]
+        },
+        {
+          "provider": "task_materials",
+          "target": "pharos.tasks:TaskStore.start",
+          "positional": 3,
+          "keywords": [
+            "with_claim"
+          ]
+        },
+        {
+          "provider": "task_materials",
+          "target": "pharos.tasks:TaskStore.complete",
+          "positional": 5,
+          "keywords": []
+        },
+        {
+          "provider": "task_materials",
+          "target": "pharos.materials:TaskMaterials.verified",
+          "positional": 2,
+          "keywords": [
+            "applied",
+            "require_current",
+            "current_records"
+          ]
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.task_inputs:scan_inputs",
+          "positional": 3,
+          "keywords": [
+            "module",
+            "name",
+            "revision",
+            "graph_id"
+          ]
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.query:search",
+          "positional": 11,
+          "keywords": []
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.query:read_fact",
+          "positional": 8,
+          "keywords": []
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.query:read_lean",
+          "positional": 10,
+          "keywords": []
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.relations:list_relations",
+          "positional": 1,
+          "keywords": [
+            "fact_id",
+            "relation_type",
+            "labels",
+            "filters",
+            "offset",
+            "limit",
+            "schema_version",
+            "include_history"
+          ]
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.relations:get_relation",
+          "positional": 1,
+          "keywords": [
+            "relation_id",
+            "labels",
+            "evidence",
+            "detail",
+            "offset",
+            "limit",
+            "schema_version"
+          ]
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.evidence:get_fact_evidence",
+          "positional": 1,
+          "keywords": [
+            "fact_id",
+            "evidence",
+            "detail",
+            "offset",
+            "limit",
+            "schema_version",
+            "revision"
+          ]
+        },
+        {
+          "provider": "mathematical_review",
+          "target": "pharos.verify.policy:freeze_policy",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "mathematical_review",
+          "target": "pharos.verify.policy:validate_policy",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "mathematical_review",
+          "target": "pharos.verify.policy:validate_policy",
+          "positional": 2,
+          "keywords": [
+            "frozen_goal"
+          ]
+        },
+        {
+          "provider": "mathematical_review",
+          "target": "pharos.verify.policy:check_references",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "model_api",
+          "target": "pharos.executors.model_api:run",
+          "positional": 7,
+          "keywords": []
+        },
+        {
+          "provider": "paper_delivery",
+          "target": "pharos.orchestration.paper_delivery:build_paper",
+          "positional": 5,
+          "keywords": []
+        },
+        {
+          "provider": "paper_delivery",
+          "target": "pharos.orchestration.paper_delivery:accept_paper",
+          "positional": 5,
+          "keywords": []
+        },
+        {
+          "provider": "literature_search",
+          "target": "pharos.integrations.matlas:search",
+          "positional": 1,
+          "keywords": [
+            "num_results"
+          ]
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint:create_research_document",
+          "positional": 2,
+          "keywords": [
+            "paper_task_id"
+          ]
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint:parse_document",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.registry:is_paper_document",
+          "positional": 2,
+          "keywords": [
+            "manifest"
+          ]
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.registry:check_paper_source_paths",
+          "positional": 3,
+          "keywords": [
+            "discover"
+          ]
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.registry:check_research_source_paths",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.registry:check_ordinary_blueprint_write",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "lean_execution",
+          "target": "pharos.integrations.lean_check:resolve_deadline",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "lean_execution",
+          "target": "pharos.integrations.lean_check:check_declaration",
+          "positional": 1,
+          "keywords": [
+            "source",
+            "theorem",
+            "project",
+            "mode",
+            "timeout",
+            "deadline",
+            "runtime_root"
+          ]
+        },
+        {
+          "provider": "lean_execution",
+          "target": "pharos.integrations.lean_check:check_deadline",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:publish_declaration_check",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.checks:check_blueprint_node",
+          "positional": 1,
+          "keywords": [
+            "document",
+            "node_id",
+            "source",
+            "theorem",
+            "stage",
+            "proof_id",
+            "mode",
+            "timeout",
+            "deadline",
+            "publish_declaration",
+            "publisher"
+          ]
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:review_blueprint_group",
+          "positional": 1,
+          "keywords": [
+            "fact_id",
+            "source_scopes",
+            "members",
+            "explanation",
+            "coverage",
+            "reviewer"
+          ]
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.query:read_blueprint_node",
+          "positional": 1,
+          "keywords": [
+            "node_id",
+            "document",
+            "document_id",
+            "document_revision",
+            "label",
+            "fields"
+          ]
+        },
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.relations:list_blueprint_relations",
+          "positional": 2,
+          "keywords": [
+            "offset",
+            "limit"
+          ]
+        },
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:project_lock",
+          "positional": 1,
+          "keywords": [
+            "source_root"
+          ]
+        },
+        {
+          "provider": "platform",
+          "target": "pharos.core._util:bound_file_page",
+          "positional": 6,
+          "keywords": []
+        }
+      ],
+      "title": "公共业务服务、宿主执行合同与工具路由",
+      "interface": 1,
+      "contract": "ResearchService 集中校验工具、角色、任务启动与结果、实际宿主 run_id/回执和独立审稿发布。普通 Lean 核验采用统一接口独立保存原回执，有知识组件时自动登记公共声明和写核验日志。选定 Blueprint 文稿的核验默认只保存文稿专用回执。host_agent 的派发工具由真实宿主提供。工具和任务合同变化须同步这里的注册、发现、校验与调用点。",
+      "requires": {
+        "platform": 1,
+        "task_materials": 1
+      },
+      "optional_requires": {
+        "model_api": 1,
+        "exploration_notes": 1,
+        "literature_search": 1,
+        "mathematical_review": 2,
+        "blueprint": 1,
+        "lean_execution": 1,
+        "paper_delivery": 1,
+        "markdown_pdf": 1,
+        "tex_pdf": 1,
+        "fact_store": 1,
+        "knowledge_query": 1,
+        "lean_correspondence": 1,
+        "lean_environment": 1
+      },
+      "files": [
+        "pharos/service.py",
+        "pharos/components.py",
+        "pharos/gateway/roles.py",
+        "pharos/gateway/server.py"
+      ],
+      "imports": [
+        "pydantic",
+        "pharos.service",
+        "pharos.components",
+        "pharos.gateway.roles",
+        "pharos.gateway.server"
+      ],
+      "entrypoints": [
+        "pharos.service.ResearchService.describe_tools, call, blueprint_source_write, blueprint_sources_configure",
+        "pharos.gateway.server._TOOLS, _TOOL_ANNOTATIONS",
+        "pharos.gateway.roles.ROLE_TOOLS",
+        "pharos.components.Components.supports；task_create/start/result/continue/resolve/review_complete"
+      ],
+      "checks": [
+        "pharos/tests/test_service.py",
+        "pharos/tests/test_service_regressions.py",
+        "pharos/tests/test_optional_components.py",
+        "pharos/tests/test_material_bindings.py"
+      ]
+    },
+    "http_api": {
+      "calls": [
+        {
+          "provider": "platform",
+          "target": "pharos.core._util:decode_json",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "service",
+          "target": "pharos.service:ResearchService",
+          "positional": 1,
+          "keywords": [
+            "config"
+          ]
+        },
+        {
+          "provider": "service",
+          "target": "pharos.service:ResearchService.call",
+          "positional": 3,
+          "keywords": [
+            "author",
+            "role",
+            "caller"
+          ]
+        },
+        {
+          "provider": "service",
+          "target": "pharos.service:ResearchService.describe_tools",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "service",
+          "target": "pharos.service:ResearchService.capabilities",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "configuration",
+          "target": "pharos.config:load",
+          "positional": 1,
+          "keywords": [
+            "root"
+          ]
+        }
+      ],
+      "title": "HTTP v2 服务入口",
+      "interface": 1,
+      "contract": "create_app 按共同服务的能力和角色验证输入，返回统一成功或错误外层。启动入口加载配置和同一个 ResearchService；监听、令牌或主机配置由操作员设定。",
+      "requires": {
+        "platform": 1,
+        "service": 1,
+        "configuration": 1
+      },
+      "files": [
+        "pharos/api.py",
+        "pharos/__main__.py"
+      ],
+      "imports": [
+        "fastapi",
+        "starlette",
+        "uvicorn",
+        "pydantic",
+        "pharos.api"
+      ],
+      "entrypoints": [
+        "python -m pharos.api；pharos.api.create_app；/health、/v2/capabilities、/v2/tools、/v2/tools/<name>"
+      ],
+      "checks": [
+        "pharos/tests/test_api_transport.py",
+        "pharos/tests/test_mcp_bridge.py"
+      ]
+    },
+    "http_client": {
+      "title": "HTTP v2 客户端",
+      "interface": 1,
+      "contract": "Client 使用 Python 标准库，与独立 v2 服务通信、解包结果和保留错误。与服务相容由真实 HTTP v2 响应验证，可在不同宿主运行。",
+      "requires": {
+        "platform": 1
+      },
+      "files": [
+        "pharos/client.py"
+      ],
+      "imports": [
+        "pharos.client"
+      ],
+      "entrypoints": [
+        "pharos.client.Client.health, capabilities, tools, call；PharosHTTPError"
+      ],
+      "checks": [
+        "pharos/tests/test_api_transport.py",
+        "pharos/tests/test_mcp_bridge.py"
+      ],
+      "calls": []
+    },
+    "mcp_gateway": {
+      "calls": [
+        {
+          "provider": "http_client",
+          "target": "pharos.client:Client",
+          "positional": 1,
+          "keywords": [
+            "author",
+            "role",
+            "caller"
+          ]
+        },
+        {
+          "provider": "http_client",
+          "target": "pharos.client:Client.capabilities",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "http_client",
+          "target": "pharos.client:Client.tools",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "http_client",
+          "target": "pharos.client:Client.call",
+          "positional": 3,
+          "keywords": []
+        }
+      ],
+      "title": "stdio MCP 网关",
+      "interface": 1,
+      "contract": "MCP 会话启动时要求 HTTP API v2；每次列工具按服务当前清单和角色转发，保留结构化结果。只需可达的 HTTP 服务，可以与业务实现在不同机器运行。",
+      "requires": {
+        "platform": 1,
+        "http_client": 1
+      },
+      "optional_requires": {
+        "service": 1
+      },
+      "files": [
+        "pharos/_mcp.py",
+        "pharos/gateway/__init__.py",
+        "pharos/gateway/__main__.py",
+        "pharos/gateway/adapter.py"
+      ],
+      "imports": [
+        "mcp",
+        "anyio",
+        "pharos.gateway.adapter"
+      ],
+      "entrypoints": [
+        "python -m pharos.gateway；pharos.gateway.adapter.build_app；HTTPGateway.list_tools, call_tool"
+      ],
+      "checks": [
+        "pharos/tests/test_mcp_bridge.py",
+        "pharos/gateway/tests/test_gateway.py"
+      ]
+    },
+    "paper_writing": {
+      "title": "论文写作、章节、审阅及报告方法",
+      "interface": 2,
+      "contract": "作者、分节作者、报告者和验收审阅者完整参考同一份固定写作指南，执行共享 paper_interface 与用户对当前稿件的要求。Windows 文本转向与 Unix 目录链接解析到同一份 SKILL.md。文稿与冻结材料按各自版本读取。",
+      "requires": {
+        "platform": 1,
+        "paper_style": 1
+      },
+      "shared_resources": {
+        "paper_interface": "docs/paper.md",
+        "writing_guide": "agents/resources/writing-blueprint/Writing-the-blueprint.html"
+      },
+      "redirects": {
+        "agents/skills/main/paper/identify-key-ingredients": "agents/skills/reporter/identify-key-ingredients/SKILL.md",
+        "agents/skills/main/paper/identify-key-steps": "agents/skills/reporter/identify-key-steps/SKILL.md",
+        "agents/skills/paper-verify/statement-writing": "agents/skills/main/paper/statement-writing/SKILL.md",
+        "agents/skills/section/paper-style": "agents/skills/main/paper/paper-style/SKILL.md",
+        "agents/skills/section/statement-writing": "agents/skills/main/paper/statement-writing/SKILL.md"
+      },
+      "routes": {
+        "author": [
+          "agents/skills/main/paper/paper/SKILL.md",
+          "agents/skills/main/paper/paper-structure-planning/SKILL.md",
+          "agents/skills/main/paper/outline-file-writing/SKILL.md",
+          "agents/skills/main/paper/statement-writing/SKILL.md",
+          "agents/skills/main/paper/paper-style/SKILL.md",
+          "agents/skills/main/paper/paper-polish/SKILL.md",
+          "agents/skills/main/paper/identify-key-steps",
+          "agents/skills/main/paper/identify-key-ingredients",
+          "agents/resources/default-style/README.md",
+          "@paper_interface",
+          "@writing_guide"
+        ],
+        "section_writer": [
+          "agents/contracts/section_writer.md",
+          "agents/skills/section/paper-style",
+          "agents/skills/section/statement-writing",
+          "agents/skills/main/paper/paper/SKILL.md",
+          "@paper_interface",
+          "@writing_guide"
+        ],
+        "reporter": [
+          "agents/contracts/reporter.md",
+          "agents/skills/reporter/identify-key-steps/SKILL.md",
+          "agents/skills/reporter/identify-key-ingredients/SKILL.md",
+          "@paper_interface",
+          "@writing_guide"
+        ],
+        "acceptance": [
+          "agents/contracts/paper_verifier.md",
+          "agents/skills/main/paper/paper/SKILL.md",
+          "agents/skills/paper-verify/verify-sequential-statements/SKILL.md",
+          "agents/skills/paper-verify/statement-writing",
+          "agents/skills/main/paper/paper-style/SKILL.md",
+          "agents/resources/default-style/STYLE.md",
+          "@paper_interface",
+          "@writing_guide"
+        ]
+      },
+      "files": [
+        "docs/paper.md",
+        "agents/skills/main/paper/paper/SKILL.md",
+        "agents/skills/main/paper/paper-structure-planning/SKILL.md",
+        "agents/skills/main/paper/outline-file-writing/SKILL.md",
+        "agents/skills/main/paper/statement-writing/SKILL.md",
+        "agents/skills/main/paper/paper-style/SKILL.md",
+        "agents/skills/main/paper/paper-polish/SKILL.md",
+        "agents/skills/main/paper/identify-key-ingredients",
+        "agents/skills/main/paper/identify-key-steps",
+        "agents/skills/paper-verify/statement-writing",
+        "agents/skills/section/paper-style",
+        "agents/skills/section/statement-writing",
+        "agents/skills/reporter/identify-key-ingredients/SKILL.md",
+        "agents/skills/reporter/identify-key-steps/SKILL.md",
+        "agents/skills/paper-verify/verify-sequential-statements/SKILL.md",
+        "agents/contracts/paper_verifier.md",
+        "agents/contracts/reporter.md",
+        "agents/contracts/section_writer.md",
+        "agents/resources/writing-blueprint/Writing-the-blueprint.html"
+      ],
+      "imports": [],
+      "entrypoints": [
+        "agents/skills/main/paper/paper/SKILL.md",
+        "agents/contracts/section_writer.md",
+        "agents/contracts/paper_verifier.md",
+        "agents/contracts/reporter.md",
+        "pharos.orchestration.paper_delivery.policy 读取 acceptance 路线及其转向目的地"
+      ],
+      "checks": [
+        "pharos/tests/test_module_boundaries.py",
+        "pharos/tests/test_paper_guidance.py",
+        "pharos/tests/test_paper_acceptance.py"
+      ],
+      "calls": []
+    },
+    "paper_style": {
+      "tex_inputs": {
+        "agents/resources/default-style/TEMPLATE.tex": [
+          "agents/resources/default-style/macros/common.tex",
+          "agents/resources/default-style/macros/print.tex"
+        ],
+        "agents/resources/default-style/web.tex": [
+          "agents/resources/default-style/macros/common.tex",
+          "agents/resources/default-style/macros/web.tex",
+          "agents/resources/default-style/content.tex"
+        ],
+        "agents/resources/default-style/print.tex": [
+          "agents/resources/default-style/macros/common.tex",
+          "agents/resources/default-style/macros/print.tex",
+          "agents/resources/default-style/content.tex"
+        ]
+      },
+      "title": "Blueprint 模板与预览资源",
+      "interface": 1,
+      "contract": "同源的网页与打印入口、正文及共用宏，供 Blueprint 构建；presentation 路线发布原生网页与PDF数学框和同一证明内的思路说明显示资源，构建冻结实际字节；Markdown 样式用于普通预览。",
+      "requires": {},
+      "routes": {
+        "book": [
+          "agents/resources/default-style/README.md",
+          "agents/resources/default-style/STYLE.md",
+          "agents/resources/default-style/TEMPLATE.tex",
+          "agents/resources/default-style/web.tex",
+          "agents/resources/default-style/print.tex",
+          "agents/resources/default-style/content.tex",
+          "agents/resources/default-style/macros/common.tex",
+          "agents/resources/default-style/macros/web.tex",
+          "agents/resources/default-style/macros/print.tex",
+          "agents/resources/default-style/plastex.cfg",
+          "agents/resources/default-style/blueprint.sty"
+        ],
+        "presentation": [
+          "agents/resources/default-style/pharos-mathboxes.tex",
+          "agents/resources/default-style/pharos-mathboxes.css",
+          "agents/resources/default-style/native-templates/pharos.jinja2s"
+        ],
+        "markdown": [
+          "pharos/orchestration/paper.css",
+          "pharos/orchestration/book-reference.css"
+        ]
+      },
+      "files": [
+        "agents/resources/default-style/README.md",
+        "agents/resources/default-style/STYLE.md",
+        "agents/resources/default-style/TEMPLATE.tex",
+        "agents/resources/default-style/web.tex",
+        "agents/resources/default-style/print.tex",
+        "agents/resources/default-style/content.tex",
+        "agents/resources/default-style/macros/common.tex",
+        "agents/resources/default-style/macros/web.tex",
+        "agents/resources/default-style/macros/print.tex",
+        "pharos/orchestration/paper.css",
+        "pharos/orchestration/book-reference.css",
+        "agents/resources/default-style/plastex.cfg",
+        "agents/resources/default-style/blueprint.sty",
+        "agents/resources/default-style/pharos-mathboxes.tex",
+        "agents/resources/default-style/pharos-mathboxes.css",
+        "agents/resources/default-style/native-templates/pharos.jinja2s"
+      ],
+      "imports": [],
+      "entrypoints": [
+        "web.tex 与 print.tex 引用同源 content.tex 和 macros",
+        "pharos.orchestration.render.build_html 和 paper_stylesheet 读取两份 CSS"
+      ],
+      "checks": [
+        "pharos/orchestration/tests/test_paper_visuals.py",
+        "pharos/orchestration/tests/test_paper_structure.py",
+        "pharos/tests/test_module_boundaries.py"
+      ],
+      "calls": []
+    },
+    "paper_structure": {
+      "title": "Blueprint 原稿及结构检查",
+      "interface": 1,
+      "contract": "source_set 使用原生 Blueprint 文档快照，check_structure 校验节点、引用与显式证明目标。历史外引仅在实际选择冻结版本时读取知识组件；普通文稿和当前外引直接使用 Blueprint。",
+      "requires": {
+        "platform": 1,
+        "task_materials": 1,
+        "paper_style": 1,
+        "blueprint": 1
+      },
+      "files": [
+        "pharos/orchestration/paper_structure.py"
+      ],
+      "imports": [
+        "pharos.orchestration.paper_structure"
+      ],
+      "entrypoints": [
+        "pharos.orchestration.paper_structure.source_set, check_structure"
+      ],
+      "checks": [
+        "pharos/orchestration/tests/test_paper_structure.py",
+        "pharos/orchestration/tests/test_paper_external_graph.py",
+        "pharos/tests/test_paper_acceptance.py"
+      ],
+      "calls": [
+        {
+          "provider": "knowledge_query",
+          "target": "pharos.knowledge.blueprint:read_node",
+          "positional": 1,
+          "keywords": [
+            "document",
+            "node_id"
+          ]
+        }
+      ],
+      "optional_requires": {
+        "knowledge_query": 1
+      }
+    },
+    "paper_delivery": {
+      "calls": [
+        {
+          "provider": "paper_structure",
+          "target": "pharos.orchestration.paper_structure:source_set",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "paper_structure",
+          "target": "pharos.orchestration.paper_structure:check_structure",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "platform",
+          "target": "pharos.resources:route_files",
+          "positional": 2,
+          "keywords": [
+            "root",
+            "required_resource"
+          ]
+        },
+        {
+          "provider": "paper_structure",
+          "target": "pharos.orchestration.paper_structure:raw_hash",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:tex_engine",
+          "positional": 0,
+          "keywords": []
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:tex_compile",
+          "positional": 3,
+          "keywords": [
+            "source_directory",
+            "recorder"
+          ]
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:blueprint_web",
+          "positional": 2,
+          "keywords": [
+            "graph_projection"
+          ]
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:external_graph_payload",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:presentation_files",
+          "positional": 0,
+          "keywords": []
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:execution_identity",
+          "positional": 0,
+          "keywords": []
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:annotate_proof_targets",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "tex_pdf",
+          "target": "pharos.orchestration.paper:prepare_print_presentation",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint:parse_document",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint:register_document",
+          "positional": 2,
+          "keywords": [
+            "paper_task_id"
+          ]
+        },
+        {
+          "provider": "blueprint",
+          "target": "pharos.blueprint.registry:is_paper_document",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "lean_correspondence",
+          "target": "pharos.integrations.formal:read_snapshot",
+          "positional": 2,
+          "keywords": [
+            "locator_hint",
+            "allow_index_fallback"
+          ]
+        },
+        {
+          "provider": "lean_evidence",
+          "target": "pharos.integrations.formal_records:read_exact_snapshot",
+          "positional": 3,
+          "keywords": []
+        },
+        {
+          "provider": "lean_environment",
+          "target": "pharos.integrations.lean_environment:project_lock",
+          "positional": 1,
+          "keywords": [
+            "source_root"
+          ]
+        }
+      ],
+      "title": "论文构建记录、实际审阅与正式验收",
+      "interface": 1,
+      "contract": "policy v5/build v4/review v3/acceptance v4. Freeze the paper requirements, task input fingerprint, sources and actual stage inventory. Ordinary papers retain their actual scope. Stronger claims need independent audits backed by current qualified evidence. All displayed proofs require route audits at proof_route level. Paper-specific checks select Lean execution receipts by exact bindings without adding shared declaration entries. Native Blueprint web/PDF and Windows atomic create-only publication retain version, page and file-identity checks.",
+      "requires": {
+        "platform": 1,
+        "task_materials": 1,
+        "paper_structure": 1,
+        "paper_writing": 2,
+        "paper_style": 1,
+        "blueprint": 1
+      },
+      "optional_requires": {
+        "tex_pdf": 1,
+        "service": 1,
+        "lean_correspondence": 1,
+        "knowledge_query": 1,
+        "lean_evidence": 1,
+        "lean_environment": 1
+      },
+      "discovery": {
+        "paper_delivery": {
+          "routes": [
+            "paper_writing/acceptance"
+          ],
+          "files": [
+            "agents/resources/default-style/web.tex",
+            "agents/resources/default-style/print.tex",
+            "agents/resources/default-style/content.tex",
+            "agents/resources/default-style/macros/common.tex",
+            "agents/resources/default-style/macros/web.tex",
+            "agents/resources/default-style/macros/print.tex"
+          ]
+        },
+        "paper_acceptance": {
+          "imports": [
+            "pypdf"
+          ],
+          "depends_on": [
+            "paper_delivery"
+          ]
+        }
+      },
+      "files": [
+        "pharos/orchestration/paper_delivery.py",
+        "pharos/orchestration/paper_formalization.py",
+        "pharos/orchestration/paper_migration.py",
+        "pharos/orchestration/paper_publication.py"
+      ],
+      "imports": [
+        "pharos.orchestration.paper_delivery",
+        "pharos.orchestration.paper_formalization",
+        "pharos.orchestration.paper_migration",
+        "pharos.orchestration.paper_publication"
+      ],
+      "entrypoints": [
+        "ResearchService.paper_build/paper_accept → build_paper/accept_paper；policy → paper_writing/acceptance；pypdf.PdfReader 在验收时读取实际页数",
+        "pharos.orchestration.paper_migration.migrate_paper_sources",
+        "pharos.orchestration.paper_publication: pdf_identity / publish_new_pdf / guard_pdf (Windows native create-only publication and guarded acceptance)"
+      ],
+      "checks": [
+        "pharos/tests/test_paper_acceptance.py",
+        "pharos/tests/test_paper_formalization.py",
+        "pharos/tests/test_paper_guidance.py",
+        "pharos/tests/test_paper_transport.py",
+        "pharos/orchestration/tests/test_paper_migration.py",
+        "pharos/orchestration/tests/test_paper_publication.py",
+        "pharos/orchestration/tests/test_paper_evidence_display.py"
+      ]
+    },
+    "tex_pdf": {
+      "title": "TeX 组稿与 PDF 实编",
+      "interface": 1,
+      "contract": "assemble_sections、tex_engine 和 tex_compile 使用本机 TeX 引擎组稿并编译；blueprint_web 使用原生 DepGraph 生成网页和跨文稿投影，支持实际 TikZ 图像。prepare_print_presentation仅在隔离打印副本内添加显示分段，不拆分语义proof；原生HTML用同一DOM的显示模板。输入目录与生成物目录可分开；引擎、字体和宏包由运行环境提供。",
+      "requires": {
+        "platform": 1,
+        "paper_style": 1
+      },
+      "discovery": {
+        "tex_pdf": {}
+      },
+      "files": [
+        "pharos/orchestration/paper.py"
+      ],
+      "imports": [
+        "pharos.orchestration.paper"
+      ],
+      "entrypoints": [
+        "pharos.orchestration.paper.assemble_sections, tex_engine, tex_compile, blueprint_web"
+      ],
+      "checks": [
+        "pharos/orchestration/tests/test_paper.py",
+        "pharos/tests/test_optional_components.py"
+      ],
+      "calls": []
+    },
+    "markdown_pdf": {
+      "title": "Markdown 预览与 PDF 构建",
+      "interface": 1,
+      "contract": "Markdown 解析、数学公式、Chromium 打印和默认/稿件 CSS 读取。浏览器和 MathJax 属于运行环境，独立于 TeX 编译。",
+      "requires": {
+        "platform": 1,
+        "paper_style": 1
+      },
+      "discovery": {
+        "markdown_pdf": {
+          "routes": [
+            "paper_style/markdown"
+          ]
+        }
+      },
+      "files": [
+        "pharos/orchestration/render.py"
+      ],
+      "imports": [
+        "pharos.orchestration.render",
+        "markdown_it",
+        "mdit_py_plugins.dollarmath"
+      ],
+      "entrypoints": [
+        "pharos.orchestration.render.render, build_html, paper_stylesheet；稿件 style/PAPER.css → 安装默认 CSS"
+      ],
+      "checks": [
+        "pharos/orchestration/tests/test_render.py",
+        "pharos/orchestration/tests/test_paper_visuals.py",
+        "pharos/tests/test_optional_components.py"
+      ],
+      "calls": []
+    },
+    "research_skills": {
+      "title": "调用者合同与可选数学研究方法",
+      "interface": 1,
+      "contract": "调用者、研究员、worker 读各自合同。研究路线、文献、计算与反例探索等按实际工作选用，执行和独立数学审稿继续由任务与审稿合同负责。",
+      "requires": {},
+      "routes": {
+        "caller": [
+          "agents/contracts/plugin_user.md",
+          "agents/contracts/chat.md"
+        ],
+        "main": [
+          "agents/contracts/main_agent.md",
+          "agents/skills/main/math/assessing-genuine-mathematical-progress/SKILL.md",
+          "agents/skills/main/math/determining-when-to-abandon-a-proof-strategy/SKILL.md",
+          "agents/skills/main/math/evaluating-all-proof-strategies-and-allocating-workers/SKILL.md",
+          "agents/skills/main/math/prior-work/SKILL.md",
+          "agents/skills/main/math/route-plans/SKILL.md",
+          "agents/skills/main/operation/allocate-workers/SKILL.md",
+          "agents/skills/main/operation/checkpoint/SKILL.md",
+          "agents/skills/main/operation/human-interaction/SKILL.md"
+        ],
+        "worker": [
+          "agents/contracts/worker.md",
+          "agents/skills/worker/compute/SKILL.md",
+          "agents/skills/worker/construct-counterexamples/SKILL.md",
+          "agents/skills/worker/construct-toy-examples/SKILL.md",
+          "agents/skills/worker/direct-proving/SKILL.md",
+          "agents/skills/worker/identify-key-failures/SKILL.md",
+          "agents/skills/worker/obtain-immediate-conclusions/SKILL.md",
+          "agents/skills/worker/propose-subgoal-decomposition-plans/SKILL.md",
+          "agents/skills/worker/query-memory/SKILL.md",
+          "agents/skills/worker/search-math-results/SKILL.md",
+          "agents/skills/worker/verify-proof/SKILL.md"
+        ]
+      },
+      "files": [
+        "agents/contracts/plugin_user.md",
+        "agents/contracts/chat.md",
+        "agents/contracts/main_agent.md",
+        "agents/contracts/worker.md",
+        "agents/skills/main/math/assessing-genuine-mathematical-progress/SKILL.md",
+        "agents/skills/main/math/determining-when-to-abandon-a-proof-strategy/SKILL.md",
+        "agents/skills/main/math/evaluating-all-proof-strategies-and-allocating-workers/SKILL.md",
+        "agents/skills/main/math/prior-work/SKILL.md",
+        "agents/skills/main/math/route-plans/SKILL.md",
+        "agents/skills/main/operation/allocate-workers/SKILL.md",
+        "agents/skills/main/operation/checkpoint/SKILL.md",
+        "agents/skills/main/operation/human-interaction/SKILL.md",
+        "agents/skills/worker/compute/SKILL.md",
+        "agents/skills/worker/construct-counterexamples/SKILL.md",
+        "agents/skills/worker/construct-toy-examples/SKILL.md",
+        "agents/skills/worker/direct-proving/SKILL.md",
+        "agents/skills/worker/identify-key-failures/SKILL.md",
+        "agents/skills/worker/obtain-immediate-conclusions/SKILL.md",
+        "agents/skills/worker/propose-subgoal-decomposition-plans/SKILL.md",
+        "agents/skills/worker/query-memory/SKILL.md",
+        "agents/skills/worker/search-math-results/SKILL.md",
+        "agents/skills/worker/verify-proof/SKILL.md"
+      ],
+      "imports": [],
+      "entrypoints": [
+        "agents/contracts/plugin_user.md",
+        "agents/contracts/chat.md, main_agent.md, worker.md",
+        "agents/skills/main/math、main/operation、worker 中的原方法"
+      ],
+      "checks": [
+        "pharos/tests/test_module_boundaries.py"
+      ],
+      "calls": []
+    },
+    "guides": {
+      "title": "操作者与维护者入口、专业说明与导航",
+      "interface": 1,
+      "contract": "程序根 skill.md 是唯一使用说明，modify.md 是唯一修改说明；阶段结束按修改说明核查两篇正文、入口与实际版本。旧 docs/use.md、docs/modify.md 只作兼容导航。docs/knowledge.md 给出知识协议，论文团队规范由 paper_writing 发布并冻结。",
+      "requires": {},
+      "files": [
+        "README.md",
+        "AGENTS.md",
+        "OPERATOR.md",
+        ".agents/skills/initialize/SKILL.md",
+        ".agents/skills/operate/SKILL.md",
+        "skill.md",
+        "modify.md",
+        "docs/use.md",
+        "docs/modify.md",
+        "docs/architecture.md",
+        "docs/cli-and-tools.md",
+        "docs/configuration.md",
+        "docs/getting-started.md",
+        "docs/knowledge.md",
+        "docs/operating-guide.md",
+        "docs/operations.md",
+        "docs/windows-integration.md"
+      ],
+      "imports": [],
+      "entrypoints": [
+        "skill.md",
+        "modify.md"
+      ],
+      "checks": [
+        "pharos/tests/test_module_boundaries.py"
+      ],
+      "calls": []
+    },
+    "blueprint": {
+      "title": "Blueprint 原稿、节点与对应组身份",
+      "interface": 1,
+      "contract": "登记稳定文档身份、研究稿及论文文稿归属，核对论文可编辑源范围，冻结原稿、清单、宏与解析版本。新建论文文稿时从 paper_style 复制默认打印模板和宏到该稿的登记源；独立研究稿沿用自身模板。使用实际 leanblueprint/plasTeX 解析阶段依赖及证明目标，投影供构建使用。Lean 执行和对应审查由各自后端完成。",
+      "requires": {
+        "platform": 1,
+        "task_materials": 1
+      },
+      "files": [
+        "pharos/blueprint/__init__.py",
+        "pharos/blueprint/document.py",
+        "pharos/blueprint/identity.py",
+        "pharos/blueprint/native.py",
+        "pharos/blueprint/registry.py",
+        "pharos/blueprint/checks.py"
+      ],
+      "imports": [
+        "pharos.blueprint",
+        "pharos.blueprint.checks"
+      ],
+      "entrypoints": [
+        "pharos.blueprint.register_document, parse_document, node_id, correspondence_group_id",
+        "pharos.blueprint.create_research_document(root, lean_name, *, deadline=None, paper_task_id=None)；选择论文任务时读取 paper_style 的 agents/resources/default-style/print.tex 和 macros/print.tex",
+        "pharos.blueprint.registry.is_paper_document, check_paper_source_paths, check_research_source_paths, check_ordinary_blueprint_write",
+        "pharos.blueprint.checks.check_blueprint_node 绑定准确阶段与执行回执"
+      ],
+      "calls": [
+        {
+          "provider": "platform",
+          "target": "pharos.platform:file_lock",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "platform",
+          "target": "pharos.core._util:atomic_text",
+          "positional": 2,
+          "keywords": []
+        },
+        {
+          "provider": "task_materials",
+          "target": "pharos.tasks:digest",
+          "positional": 1,
+          "keywords": []
+        },
+        {
+          "provider": "lean_execution",
+          "target": "pharos.integrations.lean_check:check_declaration",
+          "positional": 1,
+          "keywords": [
+            "source",
+            "theorem",
+            "project",
+            "mode",
+            "timeout",
+            "deadline",
+            "paper_only",
+            "runtime_root"
+          ]
+        }
+      ],
+      "checks": [
+        "pharos/tests/test_blueprint_identity.py",
+        "pharos/tests/test_blueprint_native.py",
+        "pharos/tests/test_blueprint_semantic_stream.py",
+        "pharos/tests/test_blueprint_supplemental.py"
+      ],
+      "discovery": {
+        "blueprint": {
+          "imports": [
+            "pharos.blueprint"
+          ]
+        }
+      },
+      "optional_requires": {
+        "knowledge_query": 1,
+        "paper_style": 1,
+        "lean_execution": 1
+      }
+    }
+  },
+  "outside_modules": [
+    {
+      "scope": "config/pharos.json、config/mcp.json.example（由 configure-windows.py 生成）、环境变量/宿主 MCP 配置",
+      "kind": "site_configuration",
+      "boundary": "配置读取器是 configuration。服务地址、唯一 data_root、运行目录、执行器、工具链路径、凭据引用由站点配置；不得复制实际环境文件或认证值。"
+    },
+    {
+      "scope": "pyproject.toml、requirements-windows.lock、LICENSE、scripts/configure-windows.py、scripts/start-service.ps1、scripts/stop-service.ps1、scripts/manage-modules.py、modules.json",
+      "kind": "release_bootstrap",
+      "boundary": "发行管理、离线依赖和 Windows 启停入口随安装引导维护。scripts/install-windows.py 作为例外随 platform 冷更新，它负责新机整装并拒绝覆盖已纳管安装。端口/PID 和程序版本以运行的服务为准。"
+    },
+    {
+      "scope": "scripts/migrate-blueprint.py、scripts/migrate-shared-store.py、scripts/env.sh、scripts/bootstrap.sh、scripts/setup-codex.sh、scripts/keep-mains.sh、config/pharos.env.example、config/pharos-compute.slice、.codex/config.toml、docs/assets/architecture.svg",
+      "kind": "peripheral",
+      "boundary": "一次性迁移工具、环境/历史示例、退役启动提示及上游示意图均不由研究服务加载，不作模块替换。 Blueprint迁移只在隔离目标或具有完整外部写排除的发布窗口运行；发布保护接口位于该脚本。"
+    },
+    {
+      "scope": "pharos/**/tests/、pharos/conftest.py、scripts/tests/、.git/、.gitignore、__pycache__/",
+      "kind": "development",
+      "boundary": "回归入口通过各模块 checks 定位；版本控制与本地生成文件不属于程序组件。"
+    },
+    {
+      "scope": "runtime/、Python venv 和三方库、Lean/Mathlib 工具链及 Lake 工程、LuaLaTeX/字体/浏览器/MathJax",
+      "kind": "external_environment",
+      "boundary": "外部程序、缓存和已配置环境各自盘点；模块换版不安装/升级依赖，不复制运行记录和账号凭据。"
+    },
+    {
+      "scope": "各 data_root 的 fact_graph、global_memory、formal/history、formal、lean、tasks、materials、项目内 style 文件，以及工作区 output/Pharos 的历史验收/备份",
+      "kind": "research_and_history",
+      "boundary": "按原编号和历史指纹读取；程序切换与数据恢复分开。项目公共证明通过 Lean import 复用，项目数学源码和回执均不列入安装文件。"
+    }
+  ]
+}

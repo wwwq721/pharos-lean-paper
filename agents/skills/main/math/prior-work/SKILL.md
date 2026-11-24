@@ -1,39 +1,38 @@
 ---
 name: prior-work
-description: The opening literature phase — survey everything already known about this problem, download and read the key papers into literature/, write the detailed SURVEY.md (known results, each key paper's method, the technique inventory), and turn every plausibly transferable technique into a candidate route on the board, each of which gets a real probe. Rerun narrowly at every new obstruction.
+description: "Survey the project's existing mathematical results and related literature before choosing the first main proof route. Check the earlier survey when resuming and investigate material gaps. Record sources, applicable results and promising techniques."
 ---
+
+> 本技能落实[研究工作约定中的前期调研](../../../../contracts/main_agent.md#数学工作)。当前 AI 可以亲自完成，也可在已授权任务内使用宿主原生代理。调研深度依本题的数学需要和已授权范围决定。
+
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
 # prior-work — survey the field before choosing a route
 
-A research problem is never attacked from nothing. Before the first route
-decision, this project owes itself a real survey: 
-- what is known, exactly and with versions. This inludes similar problems or conjectures or analogues in the same field or related fields, known cases or conditional results of the problem or conjecture, developed techniques or framework for these types of problems in the area, related technical lemmas or theorems.
-- how the key papers actually do it; which of their techniques or methology plausibly transfer here; and where each is expected to break.
-- The survey is the source of the route board: most routes pursued by a strong project should first appear here. If a potentially useful technique is omitted entirely—not evaluated, attempted, or deliberately deferred—treat that omission as a gap/defect in the route board.
+Find the exact results already available in the project and the related
+literature. Look for related problems, known cases, conditional results, and
+technical lemmas that bear on the goal. Read how the useful sources establish
+their results and identify the assumptions and mechanisms each prospective
+application needs.
 
 ## When
 
-- **At project opening**, after reading `expert_guidance/GUIDANCE.md` and
-  **before the first route decision**. The first pass is measured in hours,
-  not days: enough to frame the first assignments, then refine while workers
-  run. The expert's recommended strategies are already on the board above
-  everything the survey adds.
-- **Again, narrowly, at every new obstruction** — the same discipline aimed at
-  the obstruction, extending `SURVEY.md` rather than starting over.
+- **At the start of a new problem**, read any applicable project guidance and
+  finish the first survey before selecting the first main proof route. Focus
+  the search on the authorized question and the techniques that could apply.
+- **When resuming**, read the existing survey and trace the results that matter
+  to the current goal. Extend the survey when a new question or a substantial
+  obstruction leaves a gap.
 
 ## Who does what
 
-- **You orchestrate and judge.** Run the first broad `search_arxiv_theorems`
-  sweep yourself — it is cheap and shows you the shape of the map — then fan
-  out helpers, one per direction, with `pharos sub`. Read the returned notes
-  and the decisive parts of the key papers yourself before writing
-  `SURVEY.md`: the judgment of what transfers is yours.
-- **Helpers run every errand** — search, download, extract, read, note. They
-  have `search_arxiv_theorems`, `gm_search`/`gm_get`, `fact_search`, web
-  search and a shell. They report; they decide nothing.
-- **Workers never.** A worker's task is a piece of mathematics; it searches
-  for itself when its own proof needs a reference (its `search-math-results`
-  skill), and it reads this folder.
+The current AI may search, read papers, derive mathematics and write the survey.
+Use native host agents only when a specific direction benefits from independent
+work. Create a clear `task_create` package, bind the real run through
+`task_start`, and return notes plus genuine tool receipts through `task_result`.
+No fixed helper/worker hierarchy or minimum concurrency is required. Review the
+decisive sources yourself before adopting a transfer claim; search or download
+only within the authorized task and budget.
 
 ## The folder
 
@@ -44,14 +43,15 @@ literature/
   notes/<arxiv_id>.md          one note per paper, in the fixed form below
 ```
 
-One copy per project: a paper downloaded here is never downloaded again, and
+One shared copy per data_root: a paper downloaded here is never downloaded again, and
 workers read `literature/papers/` too.
 
 ## How to search
 
-1. **Check shared memory first** (`gm_search`, then `gm_get` the few that
-   matter) — an earlier pass or a worker may already have found and used the
-   result.
+1. **Check project results first.** Read the current project materials and
+   use `fact_search(kind="fact")` and `fact_get` when the project has a
+   knowledge base. Consult `gm_search` and `gm_get` for earlier findings and
+   open questions. Record the exact result and its source or version.
 2. **`search_arxiv_theorems` is the primary tool.** Phrase queries as complete
    mathematical statements when possible, but also query by mechanism ("a
    compactness argument that survives losing X") when that targets the gap
@@ -69,11 +69,9 @@ workers read `literature/papers/` too.
    explicit `error` with empty results when the service is down; never turn
    that into "nothing in the literature". Retry or use the fallback.
 
-**Obstruction/impossibility search is gated.** Do not open with "is the whole
-goal impossible" — that search is allowed only when the run has narrowed to a
-mature, repeatedly-failed subproblem (and targets THAT subproblem), or when the
-expert explicitly asks for negative results. Known negative results that the
-survey meets on its way are recorded, not hunted.
+When known counterexamples or obstructions could constrain the proposed
+statement, search for the precise assumptions and conclusions that distinguish
+them from the current goal.
 
 ## Read what you find — this is where the value is
 
@@ -82,9 +80,7 @@ survey meets on its way are recorded, not hunted.
   `.txt` beside the PDF), and read the relevant part before relying on the
   result. Later passes read the saved text — never re-extract the same paper, and never
   grep the folder recursively as a substitute for search.
-- **Check the do-not-cite list first** — the "Do not cite / superseded"
-  section of `expert_guidance/GUIDANCE.md`. A source listed there is off
-  limits whatever the search returns.
+- Check any applicable project guidance about superseded or excluded sources.
 - **Cite the current version.** Check the latest arXiv version and any
   corrigendum before relying on a stated range or constant. Record the version with every reference.
 - **Read the proof, not just the statement**, and extract the techniques,
@@ -95,8 +91,8 @@ survey meets on its way are recorded, not hunted.
 - **A partial result gets a failure analysis**: which extra hypotheses its
   method needs, where the proof breaks without them, and what obstruction that
   reveals. Do not just force the object to satisfy the extra hypotheses.
-- **A new direction earns at least one exact paper** before you reject it —
-  not zero, and not a pile.
+- Investigate the literature relevant to a proposed method and record the
+  source, assumptions and expected obstruction at the depth the problem warrants.
 
 ## The helper's brief and its note
 
@@ -130,26 +126,17 @@ the board, never here in a second copy.
 4. **Technique inventory** — each technique: what it does, why it works, its
    exact applicability and limits, the identifiers, how it might connect to
    the problem.
-5. **Candidate attack routes** — one per plausibly transferable technique or
-   combination: name; the transfer idea; the first statement it would need;
-   the expected obstacle; the first probe (a framed worker task, or a helper
-   investigation when it is not yet a statement).
+5. **Candidate routes** — for techniques worth pursuing, record the transfer
+   idea, first needed result and expected obstacle. Choose a first probe if
+   it would clarify the mathematical obstacle.
 6. **Obstructions, negative results, near-misses** met on the way; **open
    threads**; the queries tried that found nothing.
 
 ## Sync with the board
 
-- **Every candidate route goes onto `ROUTES.md`** (its format: the
-  `checkpoint` skill), origin "literature (arxiv id)", below the
-  expert-recommended routes and above nothing else yet.
-- **Every candidate gets a real probe before it can be parked** — try each
-  once: a framed worker assignment or a helper investigation whose outcome
-  is recorded in that route's history on the board. A technique nobody tried
-  is an *untried* route, and the board says so; it is never quietly dropped.
-- The technique inventory also goes to global memory as findings (`gm_add`,
-  kind `direction` or `plan`, one per technique with its identifiers), so
-  workers meet it through `gm_search`. Literature notes are leads, never
-  facts: their mathematical use is verifier-gated like everything else.
-- Learn and imitate the successful strategies before claiming that a new
-  mechanism is needed — and when the survey shows the goal sits on a known
-  cliff, say so on the board rather than in a quieter place.
+- Link relevant candidate routes to their sources in `ROUTES.md` when the
+  task uses a route board. Mark untested candidates as such and probe the
+  statements most likely to clarify the obstacle.
+- Use global memory (`gm_add`, kind `direction` or `plan`) for findings worth
+  sharing across tasks. Keep literature notes traceable and check the
+  applicability of the cited results when they enter a proof.

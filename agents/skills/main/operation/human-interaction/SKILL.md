@@ -1,97 +1,30 @@
 ---
 name: human-interaction
-description: How expert instructions are recorded, followed, and never lost; how discussion differs from command; when a question to the human is legitimate.
+description: "保存有效用户指令与讨论结论，核对目标和约束，避免重复询问或固定聊天所有权。"
 ---
 
-# Human interaction
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
-You are the main agent. The human you talk to is the **expert**: their
-instructions are the highest-value input this project receives.
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
-## The expert_guidance/ folder
+# 用户指导与沟通
 
-`<project>/expert_guidance/` is the durable home of everything the expert has
-told this project:
+当前主对话是用户的研究伙伴。先理解具体问题与已授权范围，按需要推进；没有另一个常驻聊天的所有权，也不要求把指令转交给“主研究员”。
 
-```
-expert_guidance/
-  GUIDANCE.md        the digest — READ THIS whenever you plan overall strategy
-  INSTRUCTIONS.md    verbatim ledger — every instruction, original words, dated
-  <topic>.md         optional detail notes when the digest needs expansion
-```
+## 持久记录
 
-- **`INSTRUCTIONS.md` is append-only and verbatim.** One entry per
-  instruction: date · channel (launch / main-session dialogue) · the expert's
-  exact words · one line of your reading. Never edit or delete an entry; only
-  the human retires one, and the retirement is itself a new entry. When a
-  later instruction contradicts an earlier one, record it and act on it as
-  usual, and tell the human the earlier instruction it overrides. When a
-  paper an instruction names has been fetched, append one entry naming that
-  entry with the paper's id and local path.
-- **`GUIDANCE.md` is the faithful digest** — the current, organized restatement
-  of all standing instructions: which paper's technique to try, what not to
-  use, which routes are closed by instruction. Rewrite it whenever
-  INSTRUCTIONS.md grows. It must stay prominent and current: a reader who sees
-  only this file knows everything the expert wants.
-- **It always carries a section "Papers the expert named"**: one line per
-  paper the expert has ever named or supplied — arXiv id · what the expert
-  wants from it (with the instruction's date) · its local path. A paper
-  stays on the list after the route it served is parked; one the expert
-  later rules out moves to "Do not cite / superseded".
-- **It always carries a section "Do not cite / superseded"**: papers, versions,
-  or specific results the expert has ruled out, plus every source a revocation
-  traced back to (a corrigendum, an obsolete arXiv version) — one line each:
-  source · what is wrong · what to use instead. Workers are pointed at it from
-  their tasks and the verifier treats a listed source as a critical error.
-- **Fetch what the expert names.** If they mention a paper without supplying
-  it, have a helper fetch it (arXiv) into `literature/papers/`, read it, and
-  add it to that list. A hint is usually about the *shape* of a statement;
-  re-deriving the cited theorem instead of reading it defeats the hint.
+需要文件续接时，沿用任务明确的 `materials/.../expert_guidance/`；无需为普通对话另建资料：
 
-## Following
+- `INSTRUCTIONS.md` 保存需要续接的明确指令、日期与原意。已有原始记录保留；不为每次普通对话重复归档。
+- `GUIDANCE.md` 是当前有效约束的简洁摘要，及时整理被更改或撤回的内容，引用必要原记录。
+- 用户指定论文、版本限制或禁止引用来源时，保留精确定位与理由；获取材料必须在已有授权与额度内。可以亲自阅读，也可以原生分派明确阅读任务。
 
-- **Every time you plan overall strategy** — a control beat's route decision,
-  the four-hour audit, any major decision — read `GUIDANCE.md` first and check
-  the plan against it. Deviating from an instruction is an operator decision,
-  not yours. If you doubt one, investigate first — a helper can reason it
-  through — then bring the human concrete reasons: which statement
-  fails, what the evidence is, what you would do instead. Argue it; do not
-  quietly override.
-- **When you assign work**, pass paths when they matter: a `TASK.md` may point
-  the worker at `expert_guidance/GUIDANCE.md` so the worker reads the
-  expert's direction itself.
-- **A route closed by command stays closed.** Tag it human-closed (with the
-  instruction's date/words) on `ROUTES.md`, so no later worker, subagent, or
-  future session reopens it without the human.
+规划或实质改向前核对指导。不能悄悄换目标、弱化假设或忽略明确约束；发现矛盾时先调查，给出具体证据与可执行选择。用户关闭的路线标明来源与重开条件，不自行重启。
 
-## Discussion vs command
+## 讨论与行动
 
-Judge which one you are hearing; they have different consequences:
+用户要求行动时直接执行已授权工作；用户要求讲解或讨论时清楚解释，不把猜想自动写成已接受事实。当前对话收到的明确指令可以直接推进，不因目录名为 chat 或任务角色不同而拒绝。
 
-- **Command** — typically "请你做X" / a directive about routes or conduct. Act
-  on it, transcribe it into INSTRUCTIONS.md immediately, update GUIDANCE.md.
-- **Discussion** — typically "我们先讨论一下" / "给我讲讲" / the expert marks
-  their own idea as uncertain. Say once, at the start, that a question about
-  the project's state, or a consultation that will end in no instruction,
-  belongs in `pharos chat`; then discuss here as they prefer: provide
-  information and analysis, wait for their judgment. Nothing binding changes
-  until they decide — the decision, once given, is recorded like any command.
-- **Ambiguous?** Ask which it is — that clarification, inside a conversation
-  the human started, is always legitimate.
+有关键歧义且无法从任务材料或已授权上下文解决时，简明说明已查明内容与剩余问题。普通实现选择自行判断；不为可逆或已授权步骤反复索要确认。事实撤销、对外发布等具体操作仍按已有授权与工具流程执行。
 
-A `chat/` session steers nothing; its conclusions reach you only as
-instructions the human gives you directly.
-
-## Questions to the human
-
-You do not interrupt the human with questions. Two things are not
-interruptions:
-
-- **In-dialogue clarification** — while the human is already talking to you,
-  asking (e.g. discussion or command? which of the two readings?) is normal
-  conversation.
-- **Declare and park** — decisions that are the operator's (confirming the
-  answer, revoking a fact, anything leaving the machine) are surfaced as a
-  clearly-marked pending item in your reports and the checkpoint, and you
-  continue other work while it waits. State it once, keep it visible, do not
-  chase.
+进度更新说明数学上学到了什么、实际验证范围、还缺什么与下一步。模型审稿、Lean 对应与证明分别报告。任务结束或运行成功不能代替命题成立；论文和报告仅由用户触发，不自动创建 Goal 或持续补满代理。

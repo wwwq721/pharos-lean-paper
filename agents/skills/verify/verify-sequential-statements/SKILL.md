@@ -1,6 +1,6 @@
 ---
 name: verify-sequential-statements
-description: Verify a markdown proof in the order it is written. Use when the task is to check local correctness, theorem applicability, and reasoning gaps statement by statement through a paper-style proof.
+description: "Verify a markdown proof in the order it is written. Use when the task is to check local correctness, theorem applicability, and reasoning gaps statement by statement through a paper-style proof."
 ---
 
 # Verify Sequential Statements
@@ -39,7 +39,7 @@ Do not split the proof with utility code. Read the markdown in order and use its
    - `gap`: missing derivation, vague justification, unsupported step, or suspiciously unused assumptions whose role is not justified.
 9. Also apply the **Hard Prohibitions** defined in the verifier contract (`agents/contracts/verifier.md`, "Hard Prohibitions to enforce"): P1 (citing `problem.md` / `data/<NAME>.md` as a substantive math source), P3 (an unproven conditional premise with no same-paragraph `fact_id` citation), P5 (a vague gesture at a "well-known"/"classical" result without a specific citation), and P6 (a statement that is not self-contained). Do not restate or fork the prohibition wording here — read and apply it from the contract so there is a single source of truth. These prohibitions are strictly additive: they only ever add findings (reject more), never remove them.
 10. Keep each checked item in context for the synthesis step. You persist nothing —
-   the verifier is stateless; the worker does all writing.
+   the reviewer returns a report; the service records real review provenance and accepted writes.
 
 ## Output Contract
 

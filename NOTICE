@@ -1,0 +1,16 @@
+Pharos Lean & Paper Edition
+
+This repository contains a modified version of Pharos.
+Upstream source: https://github.com/frenzymath/Pharos
+Upstream revision: aa0b72e4a7211311a3156ef7d993cd3be9f57445
+
+Upstream credits: Bin Dong, Guoxiong Gao, Jiedong Jiang, Shurui Liu,
+Zeming Sun, and Bin Wu. The upstream acknowledgements and public history
+remain available at https://github.com/frenzymath/Pharos/tree/aa0b72e4a7211311a3156ef7d993cd3be9f57445.
+
+The modified edition includes changes to Lean and Lake execution, evidence
+storage and retrieval, Blueprint and TeX paper generation and review, local
+Windows installation, API/MCP integration, and task and knowledge management.
+The README records implementation dependencies and writing references.
+
+See LICENSE for the Apache License, Version 2.0.

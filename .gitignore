@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+pharos/knowledge/definitions/.publish.lock
 
 # Build and packaging artifacts
 build/
@@ -47,3 +48,15 @@ runtime/
 # (<project>/verifier/), these only appear under direct library use / tests
 pharos/verify/agent/
 pharos/verify/runs/
+
+# Machine configuration, task data, and downloaded source reference.
+/config/pharos.json
+/config/mcp.json
+/.pharos-modules/
+/fact_graph/
+/global_memory/
+/formal/
+/tasks/
+/materials/
+/output/
+/agents/resources/writing-blueprint/Writing-the-blueprint.html

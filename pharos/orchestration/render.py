@@ -17,6 +17,7 @@ from typing import Optional
 _MATHJAX_CDN = "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"
 
 _CSS_FILE = Path(__file__).with_name("paper.css")
+_PAPER_VISUAL_CSS = Path(__file__).with_name("book-reference.css")
 
 _PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>{title}</title>
@@ -27,7 +28,7 @@ MathJax = {{ tex: {{ inlineMath: [["\\\\(", "\\\\)"]],
              svg: {{ fontCache: "local" }} }};
 </script>
 <script src="{mathjax}"></script>
-</head><body>
+</head><body{body_class}>
 {body}
 </body></html>
 """
@@ -67,22 +68,48 @@ def mathjax_src() -> str:
     env = os.environ.get("PHAROS_MATHJAX_JS")
     if env:
         return Path(env).resolve().as_uri() if Path(env).exists() else env
-    from pharos.execution.layout import repo_root
-    vendored = repo_root() / "runtime" / "render" / "tex-svg.js"
+    vendored = Path(__file__).resolve().parents[2] / "runtime" / "render" / "tex-svg.js"
     return vendored.as_uri() if vendored.is_file() else _MATHJAX_CDN
 
 
-def build_html(md_text: str) -> str:
+def paper_stylesheet(directory: Path, *, boundary: Path | None = None) -> Path:
+    """Resolve a document's local stylesheet within its allowed data root."""
+    root = Path(directory).resolve()
+    boundary = Path(boundary).resolve() if boundary is not None else root
+    custom = root / "style" / "PAPER.css"
+    if custom.exists() or custom.is_symlink():
+        resolved = custom.resolve(strict=True)
+        if not resolved.is_relative_to(boundary):
+            raise PermissionError("Paper stylesheet must remain inside its data root")
+        if not resolved.is_file():
+            raise ValueError("style/PAPER.css must be a stylesheet file")
+        return resolved
+    return _PAPER_VISUAL_CSS
+
+
+def build_html(md_text: str, *, stylesheet: Optional[Path] = None) -> str:
     md = _md()
+    css = _CSS_FILE.read_text(encoding="utf-8")
+    if stylesheet is not None:
+        css += "\n" + Path(stylesheet).read_text(encoding="utf-8")
+    # CSS cannot terminate its style element and inject new HTML.
+    css = css.replace("</", "<\\/")
     return _PAGE.format(title=html.escape(_title(md, md_text)),
-                        css=_CSS_FILE.read_text(encoding="utf-8"),
-                        mathjax=mathjax_src(), body=md.render(md_text))
+                        css=css,
+                        body_class=' class="pharos-paper"' if stylesheet is not None else "",
+                        mathjax=mathjax_src(), body='<aside class="pharos-preview-status">报告预览；未经正式论文验收。</aside>\n' + md.render(md_text))
 
 
 def chrome_bin() -> Optional[str]:
     env = os.environ.get("PHAROS_CHROME_BIN")
     if env:
         return env
+    if os.name == "nt":
+        for base, tail in (("PROGRAMFILES", "Google/Chrome/Application/chrome.exe"),
+                           ("PROGRAMFILES(X86)", "Microsoft/Edge/Application/msedge.exe")):
+            candidate = Path(os.environ.get(base, "C:/Program Files")) / tail
+            if candidate.is_file():
+                return str(candidate)
     for c in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"):
         if shutil.which(c):
             return c
@@ -96,7 +123,8 @@ def default_pdf_path(md_path: Path) -> Path:
     return md_path.with_suffix(".pdf")
 
 
-def render(md_path: Path, pdf_path: Optional[Path] = None) -> Path:
+def render(md_path: Path, pdf_path: Optional[Path] = None, *,
+           stylesheet: Optional[Path] = None) -> Path:
     """Markdown file → PDF file. Raises SystemExit with a clear message when
     the input or chrome is missing, or chrome fails."""
     md_path = Path(md_path)
@@ -108,14 +136,17 @@ def render(md_path: Path, pdf_path: Optional[Path] = None) -> Path:
     if not chrome:
         raise SystemExit("no chromium/chrome found (set PHAROS_CHROME_BIN)")
 
-    html_text = build_html(md_path.read_text(encoding="utf-8"))
+    html_text = build_html(md_path.read_text(encoding="utf-8"), stylesheet=stylesheet)
     with tempfile.TemporaryDirectory() as td:
         page = Path(td) / "report.html"
         page.write_text(html_text, encoding="utf-8")
         cmd = [chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer",
+               f"--user-data-dir={Path(td) / 'profile'}",
+               "--no-first-run", "--no-default-browser-check",
                "--virtual-time-budget=20000",     # let MathJax finish typesetting
                f"--print-to-pdf={out}", page.resolve().as_uri()]
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=180)
     if done.returncode != 0 or not out.is_file():
         raise SystemExit(f"chrome render failed (rc={done.returncode}): "
                          f"{(done.stderr or '').strip()[-400:]}")

@@ -1,51 +1,29 @@
 ---
 name: compute
-description: When and how to run a computation — pharos compute only; numerics supplement mathematical reasoning, never replace it.
+description: "按精确数学问题安排有界计算，保留可复核证据；数值与枚举不代替一般证明。"
 ---
 
-# Compute
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
 
-**The principle: computation supplements reasoning, it never substitutes for
-it.** Reason first — understand the structure, frame a precise question — and
-only then compute that question. If you are reaching for the machine to avoid
-doing mathematics, stop and reason. And the converse discipline: once
-reasoning HAS framed a genuinely computational question, do not grind it by
-hand for pages — that is what the machine is for.
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
-## When a computation is warranted (hints, not an exhaustive list)
+# 计算与数学推理
 
-- **Counterexample search** — after reasoning has narrowed where to look:
-  which parameter range, which family of objects, what failure would look
-  like. A blind sweep over an unframed space is the laziness this skill
-  forbids.
-- **Symbolic computation too tedious to trust by hand** — high-order
-  expansions/variations, large polynomial or determinant manipulation. Check
-  the structure by hand on the smallest case first, then let the machine do
-  the swell.
-- **Sharpening a constant or estimate** — when the route genuinely needs a
-  better value, use the machine to search; only then.
-- **Sanity-checking a conjecture on small cases** before investing proof
-  effort in it.
+先理解结构并明确问题，再计算。机器适合检验一个具体机制，不应代替尚未做的概念分析；已形成确切计算问题时，也不必手算冗长而易错的展开。
 
-## When to reason instead (the default)
+## 何时有用
 
-Anything not yet framed precisely; any claim about infinitely many cases or
-asymptotics (a computation probes finitely many — it can refute, it cannot
-prove); anywhere a structural argument is in reach. A surprising computational
-result is a prompt to find the reason, not a conclusion.
+- 推理已限定参数、对象族和失败方式后的反例搜索。
+- 小例子核对结构后，进行繁复符号展开、多项式或行列式运算。
+- 路线确实需要更好的常数或估计时，探索候选值。
+- 在投入证明前，用小情形检查猜想。
 
-## How
+有限计算不能证明无穷多个情形或渐近结论。意外结果应进一步找出数学原因；一个反例必须核对全部前提。
 
-- Write the script into `<project>/computation/` and run it with
-  `pharos compute computation/<name>.py` — **never bare python**; the wrapper's
-  cgroup caps keep the shared host alive.
-- The default tier (2G · 1 CPU · 10 min) is for exploration and is usually
-  enough. `--heavy` needs a justified, named reason. The pool — 4 CPUs / 16G —
-  is **shared by the whole project**, so schedule heavy runs deliberately.
-- Outputs land in `computation/` (20G cap — delete what is no longer needed).
-  `numpy`/`scipy`/`sympy`/`mpmath` are installed; `.sage` runs under Sage when
-  present.
-- Record honestly: a meaningful outcome goes to global memory as a finding
-  **labeled as computational evidence**. Evidence is not proof — a fact that
-  leans on a computation must present the check in written, verifiable form,
-  and the verifier judges that text without rerunning anything.
+## 怎样执行
+
+当前 AI 或子任务均可使用宿主允许的计算工具。先约定时间、内存、输入规模与停止条件；不自动提高额度或启动大量并发，不宣称存在未经验证的共享计算池。
+
+脚本、输入、输出、环境和说明放在任务指定的 `materials/.../computation/` 或其他普通材料位置。使用实际可用工具，不假定 NumPy、SciPy、SymPy、Sage 等均已安装。缺少依赖如实报告，不自行下载或升级。仅清理确认无用的临时输出，保留支持数学结论的证据。
+
+有价值的结果用 `gm_add` 标明“计算证据”，附可复核输入、方法与输出引用。依赖计算的候选证明仍需完整书面论证和独立模型审稿；审稿者不重跑计算。需要形式证明时以实际 Lean 检查及有效证据为准。

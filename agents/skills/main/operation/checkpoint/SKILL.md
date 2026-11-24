@@ -1,7 +1,11 @@
 ---
 name: checkpoint
-description: The four-hour strategy audit and its write-once record — a fresh, complete snapshot of where the problem stands (key theorems, the route board as it stands, what you are thinking), drafted privately and published atomically for a future you and as the upstream of the human report and paper outline. Every four hours or on a big change; on resume, read ROUTES.md and the latest one first. Also defines ROUTES.md, the live route board.
+description: "A complete strategy snapshot for a substantive transition or handoff, preserving key theorems, routes, evidence and open questions; no automatic timer or research dispatch."
 ---
+
+> 本技能是在已授权任务内按需选用的方法。当前 AI 可以亲自推理或使用宿主原生代理；main/worker/helper 仅指任务职责。时限、额度与具体任务优先，不自动派发、补满并发或创建 Goal；论文与报告由用户触发。
+
+> 路径约定：普通资料沿用任务给定位置，调用文件工具须写全相对唯一data_root的准确路径；目录不形成独立成果库。查中文事实显式用kind=fact，定义只取当前命题及明确前驱。
 
 # checkpoint — the strategy audit and its record
 
@@ -10,7 +14,7 @@ is the stores, and rebuilding "where does this problem actually stand" from
 hundreds of facts and findings is expensive and error-prone. The checkpoint is
 the machine archive that makes resuming cheap — **written by you, in your own
 session, for a future you**, as the record of the deliberate macro-level audit
-you owe the project every four hours.
+you choose when a substantive transition or handoff needs a durable record.
 
 Two things follow from what it is:
 
@@ -21,7 +25,7 @@ Two things follow from what it is:
 - **It is the upstream of the other outputs.** The human report is written from
   the latest checkpoint (it does not re-derive the position from facts); the
   paper outline is seeded from it; the concept of "key theorems", which is
-  inherited across the whole project, lives here and nowhere else. This is
+  inherited across the whole research effort, lives here and nowhere else. This is
   guidance about what those readers will lean on, not a rule that binds them —
   but write so that they can.
 
@@ -32,26 +36,11 @@ checkpoint copies). Finer than both: the reader is you.
 
 ## When
 
-- **Every four hours of wall-clock time** while the project runs — normally
-  every eighth thirty-minute control beat — even if facts are still arriving
-  and the current route feels close. Missed the boundary during downtime? One
-  substantive catch-up, then the next future boundary; never a ceremonial
-  duplicate.
-- **On a big change, without waiting for the boundary:** a route closes or
-  dies; the central obstacle changes; the proof architecture changes; the
-  expert gives an instruction that touches strategy; a revocation cascade; a
-  target is proved (the checkpoint written when the last target closes is the
-  one the paper outline seeds from — make its key-theorem section complete).
-- **Not** on a thirty-minute beat that found nothing new. A beat refreshes
-  assignments; an unchanged snapshot republished only
-  makes the latest checkpoint less trustworthy.
-- **Not** merely because the board moved. A route entered, graded, killed, or
-  reallocated is written on `ROUTES.md` as it happens; the next checkpoint
-  copies the board.
-- **On resume, read before you write.** A fresh session reads `ROUTES.md`,
-  the latest checkpoint, and `expert_guidance/GUIDANCE.md`, verifies anything
-  load-bearing against the fact graph, and writes its own only after a real
-  audit.
+Use after a substantive change or when preparing to hand off: a route closes,
+a central obstacle changes, the proof architecture changes, guidance changes, or
+a target is established. On resume, first read the latest record and verify its
+load-bearing references. Do not republish an unchanged snapshot merely because
+time passed. This skill does not create a timer, Goal, new model task or paper.
 
 ## Reading rule: the latest, only
 
@@ -66,8 +55,7 @@ latest must never need the one before.
 ## The audit, then the record
 
 1. **Read** — `expert_guidance/GUIDANCE.md` first; `ROUTES.md`; the latest
-   checkpoint; what entered the fact graph since it (`fact_search`, or the
-   recent `fact_graph/facts/`); recent findings and `verification` traces
+   checkpoint; what entered the fact graph since it (`fact_search` with kind="fact"); recent findings and `verification` traces
    (`gm_search`, summaries, then `gm_get` the few that matter); each worker's
    current task; every subagent result that came back.
    Never a worker's local memory. Subagents may compile raw digests for you
@@ -83,20 +71,21 @@ latest must never need the one before.
    allocation — checking the plan against GUIDANCE.md. A deviation from an
    expert instruction is the operator's decision, declared and parked, never
    quietly made.
-4. **Record the decisions on `ROUTES.md`, compose and publish the checkpoint**
-   by the write-once procedure below, then act on it: assignments via
-   `pharos assign` (each `TASK.md` carrying the route context its worker needs —
-   workers never read checkpoints), helpers via `pharos sub`.
+4. **Record the decisions on `ROUTES.md` and publish the checkpoint** after
+   checking references and current evidence. The current AI may carry out the
+   next mathematics itself. If useful, create a precise `task_create` task,
+   dispatch through the host, and retain the actual start/result provenance;
+   no automatic worker allocation follows publication.
 
 ## Draft privately, publish once
 
 Checkpoint files are write-once artifacts. Never create a timestamped file in
-`checkpoints/` while the audit is still in progress, and never patch, append to,
+the material checkpoint directory while the audit is still in progress, and never patch, append to,
 or replace one after publication. A file in that directory is a published
 snapshot: readers may consume it immediately and use its timestamp as the
 boundary for later facts.
 
-1. Compose the whole checkpoint in `<project>/.checkpoint-drafts/current.md`.
+1. Compose the whole checkpoint in `materials/<subject>/checkpoint-drafts/current.md`.
    Create the private draft directory when needed; readers do not inspect it.
    The header's timestamp line must initially be exactly `Timestamp: DRAFT`.
    Revise this draft as often as the audit requires.
@@ -104,23 +93,14 @@ boundary for later facts.
    refresh material facts and findings, settle `ROUTES.md`, verify every cited
    `fact_id`, confirm all nine sections are complete, and ensure no late result
    still needs to be folded into this snapshot.
-3. Publish with the bundled helper, from the project root:
-
-   ```bash
-   python .agents/skills/operation/checkpoint/scripts/publish_checkpoint.py \
-     .checkpoint-drafts/current.md
-   ```
-
-   The helper chooses one UTC minute, writes the matching header and filename,
-   then atomically publishes the complete draft as
-   `checkpoints/<project>_<YYMMDDHHMM>.md`. It refuses to overwrite an existing
-   path and makes the published file read-only. Draft and destination must be
-   on the same filesystem.
-4. Treat success from the helper as the publication boundary. A fact or change
-   discovered afterwards belongs to a later checkpoint when the next real
-   trigger occurs; it never justifies reopening this one. If composition is
-   interrupted before publication, resume the private draft. `ROUTES.md`
-   remains the live exception and continues to be updated in place.
+3. Publish the complete final text once through file_write into the task's
+   `materials/<subject>/checkpoints/` directory, with one matching UTC header
+   and unique timestamped filename. An existing destination must not be
+   overwritten; choose a fresh name if it already exists. The common file
+   operation publishes one complete version. An interrupted draft stays a draft.
+4. Facts or changes discovered after publication belong in a later substantive
+   snapshot. `ROUTES.md` remains the live record. Keep existing snapshots and
+   real verification evidence; do not add a duplicate archive just for logging.
 
 ## What it contains
 
@@ -128,11 +108,11 @@ Every section is present every time. An empty one is written honestly ("no
 route has died yet") — a reader must be able to tell "nothing here" from "not
 considered".
 
-1. **Header.** Timestamp; trigger (four-hour audit, or the event); the project
-   goal quoted verbatim from `PROBLEM.md`.
+1. **Header.** Timestamp; trigger (the substantive event); the current task
+   goal quoted verbatim from its goal or explicitly supplied problem text.
 2. **Verdict.** Is the goal proved? If not, the single thing blocking it, the
    current best proof skeleton, and the central missing lemma.
-3. **Key theorems — inherited.** The human-granularity statements this project
+3. **Key theorems — inherited.** The human-granularity statements this research effort
    is about, in two lists:
    - *Established*: each stated precisely, with the `fact_id`s that together
      support it. Key theorems rarely coincide with single fact-graph nodes —
@@ -146,8 +126,8 @@ considered".
    only by being proved (moves up), killed (moves to the dead routes, with the
    reason), or restated (say what changed and why).
 4. **The route board — `ROUTES.md`, copied as it stands.** `ROUTES.md` is the
-   project's global strategy record: live, in the project directory next to
-   `PROBLEM.md`, yours alone to write. Every route decision — entering,
+   current problem's strategy record in its supplied materials directory;
+   coordinate its editor when tasks run in parallel. Every route decision — entering,
    grading, killing, reallocating — lands there when it is made; the
    checkpoint carries a copy so that each one is self-contained. One entry
    for every route ever considered, including dead ones:
@@ -167,18 +147,17 @@ considered".
    - the decisive obstruction, and the evidence for and against the route;
    - **allocation**: who is on it, why, what each is expected to deliver,
      and what would make you redirect them — intent, not liveness (whether a
-     process is alive belongs to the monitor, never here).
+     actual execution state comes from task/run evidence).
 
-   **Expert-recommended strategies sit at the top of the board and stay
-   there.** The moment the expert explicitly recommends a strategy — at
-   launch or in dialogue later — it is entered as a route marked
-   expert-recommended, it gets worker allocation ahead of your own routes, and
-   it is pushed continuously until it is proved, the expert closes it, or the
-   evidence against it is decisive — and even then parking it is declared to
-   the expert, not decided by you. A route the expert closed stays closed.
+   **User-recommended strategies remain visible with their instruction source.**
+   Consider them seriously within the current task and budget. Record any
+   obstruction or proposed change clearly; a recommendation does not require
+   continuous model execution, fixed staffing or automatic capacity expansion.
+   A route explicitly closed by the user stays closed.
+
 5. **Progress since the last checkpoint — graded, and accurate.** The
    baseline is the previous checkpoint file, never `ROUTES.md`. The operator
-   reads this section to learn one thing: did the project move, or spin? It is
+   reads this section to learn one thing: did the research advance, or spin? It is
    the one place you grade yourself, so grade with evidence only.
    - *Last time's decisions, and what each produced.* Every decision the
      previous checkpoint recorded — a route change, an assignment, a probe —
@@ -188,7 +167,7 @@ considered".
      before and after, and the assessments recorded in its history on
      `ROUTES.md` since the previous checkpoint
      (`$assessing-genuine-mathematical-progress`).
-   - *One plain closing sentence per route and for the project*, in that
+   - *One plain closing sentence per route and for the current research*, in that
      skill's vocabulary: **substantial progress** (name what was understood
      or reduced, and the fact), **modest but real progress** (say what
      advanced and what did not), or **lack of progress** (say which pattern
@@ -220,12 +199,12 @@ considered".
 - **The goal is fixed.** Quote it; never redefine, weaken, restrict to a
   special case, or substitute a proxy. If the evidence says it may be false or
   unreachable, say so plainly while keeping the goal as stated.
-- **Only `fact_id`s are truth.** A claim without one is awareness; every id
+- **Only actual accepted `fact_id`s identify model-reviewed premises.** A claim without one is awareness; every id
   you cite must exist. One invented id makes the whole checkpoint untrustworthy
   to the reader who needs it most.
 - **No numerical distance estimates** ("≈ 8–12 facts", "80% done"). Distance
   is qualitative. **No process telemetry** — cost, uptime, worker deaths,
-  pressure are the monitor's and `pharos usage`'s, reported in the human
+  pressure come only from actual task/run evidence, reported in the human
   report, not here.
 - **Honest, not reassuring.** Surface hidden assumptions and the places your
   own summary could mislead; do not round "substantial progress" up to "almost
@@ -240,11 +219,14 @@ considered".
 ## Where it lives
 
 ```
-<project>/ROUTES.md                                 # the route board — live, rewritten in place
-<project>/.checkpoint-drafts/current.md              # private mutable draft; never read as a checkpoint
-<project>/checkpoints/<project>_<YYMMDDHHMM>.md     # one file per checkpoint; the latest is the last by name
+materials/<subject>/ROUTES.md                                 # the route board — live, rewritten in place
+materials/<subject>/checkpoint-drafts/current.md              # private mutable draft; never read as a checkpoint
+materials/<subject>/checkpoints/<YYMMDDHHMM>.md     # one file per checkpoint; the latest is the last by name
 ```
 
-Publish the file with the bundled helper; that is the whole output. The report
+Publish the complete file with the common material file operation; that is the output. The report
 writer and the outline read the latest file in this folder; the previous ones
 stay immutable for history.
+
+
+程序维护阶段结束时，使用程序根[修改说明的阶段收尾检查](../../../../../modify.md#阶段收尾检查)，与研究检查点分别按实际任务保留记录。
