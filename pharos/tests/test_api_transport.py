@@ -109,6 +109,16 @@ def post(base, payload, *, headers=None):
     )
 
 
+def test_tool_reports_when_normal_material_exceeds_request_limit(monkeypatch):
+    monkeypatch.setattr(api, 'MAX_TOOL_REQUEST_BYTES', 256)
+    service = StubService()
+    with serving(api.create_app(service)) as base:
+        status, result = post(base, {'arguments': {'query': 'study notes ' * 30}})
+        assert status == 413 and result['error']['code'] == 'request_too_large'
+        assert not service.calls
+        assert post(base, {'arguments': {'query': 'short notes'}})[0] == 200
+
+
 def test_health_discovery_and_tool_call_over_actual_http():
     service = StubService()
     with serving(api.create_app(service)) as base:

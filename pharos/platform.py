@@ -282,8 +282,19 @@ def _windows_terminate(pid: int) -> None:
 
 
 @contextlib.contextmanager
-def file_lock(path: Path | str, *, blocking: bool = True) -> Iterator[bool]:
-    """Lock one byte in a persistent lock file; yield False if nonblocking fails."""
+def file_lock(path: Path | str, *, blocking: bool = True, deadline: float | None = None) -> Iterator[bool]:
+    """Lock one byte. Yield False if nonblocking or bounded acquisition fails."""
+    if deadline is not None:
+        while True:
+            with file_lock(path, blocking=False) as acquired:
+                if acquired:
+                    yield True
+                    return
+            remaining = deadline - time.monotonic()
+            if not blocking or remaining <= 0:
+                yield False
+                return
+            time.sleep(min(0.01, remaining))
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+b") as fh:

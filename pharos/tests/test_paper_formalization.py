@@ -79,6 +79,25 @@ def check(sample):
     return gate.validate(root, task, record, report, materials, snapshot)
 
 
+def test_ordinary_proof_label_is_bound_to_one_of_two_proofs(sample):
+    _, task, build, report, _, snapshot, _, _ = sample
+    task['input']['paper_requirements'] = {'level': 'ordinary'}
+    task['input_sha256'] = digest(task['input'])
+    build.update(paper_requirements=task['input']['paper_requirements'], task_input_sha256=task['input_sha256'],
+                 proof_statuses=gate.proof_statuses(snapshot['blueprint'], 'ordinary', {'p2': 'verified'}))
+    report['formalization']['manuscript_claim']['level'] = 'ordinary'
+    report['formalization']['statement_audits'] = [
+        row for row in report['formalization']['statement_audits'] if row['node_id'].endswith('/a')]
+    routes = report['route_audits']
+    report['route_audits'] = [row for row in routes if row['proof_id'] == 'p2']
+    result = check(sample)
+    assert result['effective_level'] == 'ordinary'
+    assert result['proof_statuses'] == {'p1': 'unverified', 'p2': 'verified'}
+    report['route_audits'] = [row for row in routes if row['proof_id'] == 'p1']
+    with pytest.raises(ValueError, match='every built proof'):
+        check(sample)
+
+
 def test_all_phases_without_author_marks_resolve_once_and_keep_exact_evidence(sample):
     result = check(sample)
     assert result['effective_level'] == 'proof_route'

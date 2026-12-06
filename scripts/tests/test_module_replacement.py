@@ -260,21 +260,41 @@ def test_mathbox_resources_have_exact_ownership_without_widening_unknown_files(t
     assert not M.managed('agents/resources/default-style/native-templates/unregistered.jinja2s')
 
 
-def test_root_guides_migrate_through_registered_apply_and_rollback(setup):
+def test_root_guides_replace_legacy_paths_and_rollback_restores_them(setup):
     src, root, _ = setup
     enroll(setup)
     manifest = M.read_json(src / "modules.json")
-    manifest["modules"]["guides"]["files"] += ["skill.md", "modify.md"]
+    files = manifest["modules"]["guides"]["files"]
+    files.append("docs/modify.md")
+    write(src / "docs/modify.md", "old maintenance guide")
+    write(src / "modules.json", json.dumps(manifest))
+    legacy = issue(src, root, "guides")
+
+    files[:] = ["docs/use.md"]
+    (src / "docs/modify.md").unlink()
+    write(src / "modules.json", json.dumps(manifest))
+    with pytest.raises(ValueError, match="both program-root guides"):
+        M.plan(root, src, ["guides"], False)
+
+    files[:] = ["skill.md", "modify.md"]
+    (src / "docs/use.md").unlink()
     write(src / "modules.json", json.dumps(manifest))
     write(src / "skill.md", "canonical use")
     write(src / "modify.md", "canonical maintenance")
-    write(src / "docs/use.md", "compatibility navigation")
     preview, _, _ = M.plan(root, src, ["guides"], False)
     assert preview["guides_only"]
     result = M.apply(root, src, ["guides"], False, preview["plan_id"])
     assert (root / "skill.md").read_text() == "canonical use"
     assert (root / "modify.md").read_text() == "canonical maintenance"
+    assert not (root / "docs/use.md").exists() and not (root / "docs/modify.md").exists()
     assert M.clean_state(root)["modules"]["guides"]["files"]["skill.md"] == M.digest(b"canonical use")
-    M.rollback(root, result["head"])
+
+    files.remove("modify.md")
+    (src / "modify.md").unlink()
+    write(src / "modules.json", json.dumps(manifest))
+    with pytest.raises(ValueError, match="both program-root guides"):
+        M.plan(root, src, ["guides"], False)
+    assert M.rollback(root, result["head"])["head"] == legacy["head"]
     assert not (root / "skill.md").exists() and not (root / "modify.md").exists()
     assert (root / "docs/use.md").read_text() == "first guide"
+    assert (root / "docs/modify.md").read_text() == "old maintenance guide"

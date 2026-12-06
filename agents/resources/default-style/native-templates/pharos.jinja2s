@@ -21,7 +21,7 @@ name: proof pharosalternateproof
   {% elif part.kind == 'nested' %}
   {{ part.fragment }}
   {% else %}
-  <div class="pharos-proof-segment"><div class="pharos-proof-heading">{{ part.title }}{% if obj.userdata.pharos_display_target %}：<a href="{{ obj.userdata.pharos_display_target.url }}">{{ obj.userdata.pharos_display_target.caption }} {{ obj.userdata.pharos_display_target.ref }}</a>{% endif %}</div><div class="pharos-proof-content">{{ part.fragment }}</div></div>
+  <div class="pharos-proof-segment"><div class="pharos-proof-heading">{{ part.title }}{% if obj.userdata.pharos_display_target %}：<a href="{{ obj.userdata.pharos_display_target.url }}">{{ obj.userdata.pharos_display_target.caption }} {{ obj.userdata.pharos_display_target.ref }}</a>{% endif %}{% if part.status %} <small class="pharos-proof-status">{{ part.status }}</small>{% endif %}</div><div class="pharos-proof-content">{{ part.fragment }}</div></div>
   {% endif %}
  {% endfor %}
 </div>
@@ -31,4 +31,6 @@ name: pharosexplanation
 <div class="pharos-explanation"><div class="pharos-explanation-heading">思路说明</div>{{ obj }}</div>
 
 name: pharosprooftarget
+
+name: pharosproofstatus
  

@@ -123,9 +123,9 @@ def test_changed_evidence_never_keeps_lean_edges(catalog, changed):
 def test_reads_do_not_allow_path_escape_and_all_roles_are_explicit(catalog):
     assert 'error' in server.fact_get(graph_id='../escape')
     assert 'error' in server.fact_get(graph_id='a' * 24, name='unknown')
-    for role in ('reader', 'main', 'researcher', 'worker'):
+    for role in ('reader', 'verifier', 'main', 'researcher', 'worker'):
         assert {'fact_get', 'fact_search'} <= set(tools_for(role))
-    assert 'fact_get' not in tools_for('verifier')
+    assert {'gm_add', 'fact_submit', 'fact_revoke'}.isdisjoint(tools_for('verifier'))
     assert 'fact_get' not in tools_for('unknown')
 
 

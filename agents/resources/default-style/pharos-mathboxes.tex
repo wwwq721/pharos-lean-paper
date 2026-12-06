@@ -1,7 +1,7 @@
 % Registered PDF presentation only; no theorem or proof identity is created here.
 \ifdefined\pharosmathboxesloaded\endinput\fi
 \let\pharosmathboxesloaded\relax
-\RequirePackage{amsthm,tcolorbox,etoolbox}
+\RequirePackage{amsthm,tcolorbox,etoolbox,hyperref}
 \tcbuselibrary{breakable,skins}
 \definecolor{PharosDefinitionBack}{HTML}{FFF9E8}
 \definecolor{PharosDefinitionTitle}{HTML}{FFF0BB}
@@ -20,14 +20,31 @@
 \newenvironment{pharosproofblock}[1]{\begin{tcolorbox}[pharos/proof,title={#1}]\normalfont}{\end{tcolorbox}}
 \makeatletter
 \providecommand{\pharosprooftarget}[1]{}
+\providecommand{\pharosproofstatus}[1]{}
 \newcommand{\pharosboxenvironment}[1]{%
   \ifcsname pharos@boxed@#1\endcsname\else
     \expandafter\let\csname pharos@boxed@#1\endcsname\relax
     \AtEndEnvironment{#1}{\endtcolorbox}%
   \fi}
 \def\pharos@install{%
-  \def\@begintheorem##1##2[##3]{\pharos@begin{##1}{##2}{##3}}}
-\AtBeginDocument{\pharos@install}
+  \def\@begintheorem##1##2[##3]{\pharos@begin{##1}{##2}{##3}}%
+  % Modern hyperref normally inserts this target in amsthm's deferred heading.
+  % The boxed heading takes over its placement, using the original target name.
+  \ifdefined\Hy@theorem@makelinktarget
+    \ifpatchable\@thm{\Hy@theorem@refstepcounter}{%
+      \def\Hy@theorem@makelinktarget##1{\edef\pharos@theoremhref{##1}}}{}%
+  \fi
+  \def\hyper@linkurl##1##2{##1\Hy@xspace@end}%
+  \def\hyper@linkfile##1##2##3{##1\Hy@xspace@end}%
+  \def\@hyper@launch run:##1\\##2##3{##2\Hy@xspace@end}%
+  \def\Acrobatmenu##1##2{##2\Hy@xspace@end}}
+\AddToHook{begindocument/end}{\pharos@install}
+\def\pharos@thmtarget{%
+  \ifdefined\pharos@theoremhref
+    \let\pharos@savedhref\@currentHref
+    \MakeLinkTarget*{\pharos@theoremhref}%
+    \global\let\@currentHref\pharos@savedhref
+  \fi}
 % Defined separately so parameter tokens remain ordinary in the begin-document hook.
 \def\pharos@begin#1#2#3{%
   \item[]\edef\pharos@number{#2}%
@@ -38,7 +55,8 @@
     test {\ifdefstring{\@currenvir}{definition}} or test {\ifdefstring{\@currenvir}{defn}}}
     {\def\pharos@back{PharosDefinitionBack}\def\pharos@title{PharosDefinitionTitle}\def\pharos@border{PharosDefinitionBorder}}{}%
   \tcolorbox[pharos/base,colback=\pharos@back,colbacktitle=\pharos@title,
-    colframe=\pharos@border,title={#1\space\pharos@number\@ifnotempty{#3}{\space(#3)}}]%
+    colframe=\pharos@border,title={\pharos@thmtarget#1\space\pharos@number\@ifnotempty{#3}{\space(#3)}}]%
+  \let\pharos@theoremhref\@undefined
   \normalfont\ignorespaces}
 \AtBeginDocument{%
   \@ifpackageloaded{hyperref}{\hypersetup{hidelinks}}{}%

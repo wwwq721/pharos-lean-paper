@@ -14,7 +14,7 @@ from typing import Any, Optional, get_type_hints
 from pydantic import ConfigDict, create_model
 
 from pharos.components import Components, PDF_COMPONENTS
-from pharos.core._util import atomic_text, bound_file_page, page_size, utc_now, utf8_text
+from pharos.core._util import atomic_text, bound_file_page, page_size, stream_fingerprint, utc_now, utf8_text
 from pharos.gateway import server as tools
 from pharos.gateway.roles import tools_for
 from pharos.materials import TaskMaterials
@@ -24,6 +24,7 @@ from pharos.release_runtime import startup_release
 from pharos.tasks import TaskStore, digest, paper_requirements as validate_paper_requirements
 
 API_VERSION = '2'
+INLINE_FILE_BYTES = 1 << 20
 
 
 def _argument_model(name, function):
@@ -64,7 +65,7 @@ class ResearchService:
             'file_read', 'file_write', 'blueprint_source_write', 'blueprint_sources_configure', 'blueprint_document_create',
             'blueprint_document_get', 'blueprint_check', 'blueprint_bind_fact',
             'task_create', 'task_get', 'task_list', 'task_start', 'task_result', 'task_message',
-            'task_cancel', 'task_continue', 'review_complete', 'paper_build', 'paper_accept')}
+            'task_cancel', 'task_continue', 'review_complete', 'paper_build', 'paper_accept', 'paper_deliver')}
         self._extra['task_resolve'] = self.task_resolve
 
     @property
@@ -88,7 +89,7 @@ class ResearchService:
             'paper_formats': ['.tex', '.json'] if self.components.supports('paper_build') else [],
             'data_root': str(self.root),
             'paths': {name: str(self.root / name) for name in
-                      ('fact_graph', 'formal', 'lean', 'global_memory', 'tasks')},
+                      ('fact_graph', 'formal', 'lean', 'global_memory', 'tasks', 'blueprint')},
             'paper_trigger': 'explicit user task',
             'legacy_cli_backend': False, 'registration_required': False}
 
@@ -98,8 +99,6 @@ class ResearchService:
         base = tools_for(role)
         reads = {'file_read', 'task_get', 'task_list'}
         extra = reads if role in {'reader', 'verifier'} else set(self._extra)
-        if role == 'verifier':
-            base = tools_for('reader')
         if role not in {'researcher', 'worker', 'main', 'all', 'reader', 'verifier'}:
             return []
         # This is the role contract, not a cached machine-capability verdict.
@@ -193,7 +192,7 @@ class ResearchService:
 
     def _writable(self, path):
         relative = path.relative_to(self.root)
-        protected = {'fact_graph', 'global_memory', 'tasks', 'formal'}
+        protected = {'fact_graph', 'global_memory', 'tasks', 'formal', 'diagnostics'}
         if any(part.casefold() in protected for part in relative.parts):
             raise PermissionError('Use the dedicated evidence/store tools for this path')
         if any(part.casefold() == 'blueprint' for part in relative.parts) or relative.name.casefold() == '.blueprint.lock':
@@ -209,18 +208,36 @@ class ResearchService:
         return self.materials.verified(task, require_current=task['input'].get('kind') == 'review')
 
     def file_read(self, path: str, expected_sha256: Optional[str] = None,
-                  offset: int = 0, limit: Optional[int] = None) -> dict:
-        """Read a UTF-8 file; for large frozen evidence pass byte SHA and a character page."""
+                  offset: int = 0, limit: Optional[int] = None, verify_only: bool = False) -> dict:
+        """Read a UTF-8 file. Large files return raw_sha256 for bounded character pages.
+        verify_only streams the whole file and checks expected_sha256 without returning its text.
+        The ordinary small-file sha256 still identifies text for file_write.
+        """
         source = self._inside(path)
+        if verify_only:
+            if offset or limit is not None:
+                raise ValueError('verify_only does not accept file page offsets')
+            with source.open('rb') as stream:
+                raw, size = stream_fingerprint(stream)
+            if expected_sha256 is not None and raw != expected_sha256:
+                raise ValueError('Evidence bytes differ from the bound SHA-256')
+            return {'path': path, 'status': 'verified' if expected_sha256 else 'fingerprinted',
+                    'raw_sha256': raw, 'size_bytes': size}
         if expected_sha256 is not None:
             page_limit = 4000 if limit is None else limit
             page_size(offset, page_limit, 16000)
-            return {'path':path, 'sha256':expected_sha256,
+            return {'path':path, 'sha256':expected_sha256, 'raw_sha256':expected_sha256,
                     **bound_file_page(source, expected_sha256, '', 'raw', offset, page_limit)}
         if offset or limit is not None:
             raise ValueError('Paged file reading requires the frozen expected_sha256')
-        text = source.read_text(encoding='utf-8')
-        return {'path':path, 'text':text, 'sha256':digest(text)}
+        with source.open('rb') as stream:
+            data = stream.read(INLINE_FILE_BYTES + 1)
+            if len(data) > INLINE_FILE_BYTES:
+                raw, size = stream_fingerprint(stream, data)
+                return {'path': path, 'status': 'page_required', 'raw_sha256': raw, 'size_bytes': size}
+        text = data.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+        return {'path':path, 'text':text, 'sha256':digest(text),
+                'raw_sha256': hashlib.sha256(data).hexdigest(), 'size_bytes': len(data)}
 
     def file_write(self, path: str, text: str, expected_sha256: Optional[str] = None) -> dict:
         """Write an ordinary research file; never bypass the fact/task evidence gates."""
@@ -294,13 +311,10 @@ class ResearchService:
                                         publish_declaration=not paper_only,
                                         publisher=tools._publish_research_check)
         except TimeoutError as exc:
-            phase = getattr(exc, 'stage', 'blueprint_check')
-            if not paper_only:
-                tools._log_lean_verification(self.root, claim='Lean check: ' + theorem,
-                    evidence=str(exc), verifiable=False, author=self._ctx()['author'],
-                    method='lean', status='timeout', linked=False, links={'stage':phase})
-            return {'status':'timeout', 'linked':False,
-                    'error':{'code':'timeout','stage':phase,'message':str(exc)}}
+            from pharos.integrations.lean_check import timeout_response
+            return timeout_response(self.root, exc, default_stage='blueprint_check',
+                source=source, theorem=theorem, mode=mode, paper_only=paper_only,
+                scope={'document': document, 'node_id': node_id, 'stage': stage, 'proof_id': proof_id})
 
     def blueprint_bind_fact(self, document: str, label: str, fact_id: str,
                             expected_manifest_sha256: str, revision: Optional[str] = None) -> dict:
@@ -532,19 +546,35 @@ class ResearchService:
             payload['paper_requirements'] = validate_paper_requirements(paper_requirements)
         return self._store().create(payload, creator={k: self._ctx()[k] for k in ('author', 'caller')}, request_id=request_id)
 
-    def task_get(self, task_id: str, with_events: bool = False) -> dict:
-        """Read a task, handoff packet, execution provenance and optionally its messages/events."""
+    def task_get(self, task_id: str, with_events: bool = False, paper_acceptance_id: Optional[str] = None) -> dict:
+        """Read task state and provenance. For papers, also read acceptance and check delivery files."""
         task = self._store().get(task_id)
         locations = self._store().material_locations(task)
         if locations is not None:
             task['material_locations'] = locations
+        if task['input'].get('kind') == 'paper' and self.components.available('paper_delivery'):
+            from pharos.orchestration.paper_delivery import paper_task_status
+            task['paper'] = paper_task_status(self, task, acceptance_id=paper_acceptance_id)
+        elif paper_acceptance_id is not None:
+            raise ValueError('paper_acceptance_id requires a paper task and the paper delivery component')
         if with_events:
             task['events'] = self._store().events(task_id)
+            if self.components.available('lean_execution'):
+                from pharos.integrations.lean_diagnostics import task_diagnostics
+                recent = task_diagnostics(self.root, task_id)
+                if recent:
+                    task['lean_diagnostics'] = recent
         return task
 
     def task_list(self) -> dict:
-        """Read the shared task states; no automatic execution."""
-        return {'tasks': self._store().list()}
+        """List execution and paper acceptance states. Use task_get to read back delivered files."""
+        tasks = self._store().list()
+        if self.components.available('paper_delivery'):
+            from pharos.orchestration.paper_delivery import paper_task_status
+            for task in tasks:
+                if task['input'].get('kind') == 'paper':
+                    task['paper'] = paper_task_status(self, task, verify=False)
+        return {'tasks': tasks}
 
     def task_start(self, task_id: str, provenance: Optional[dict] = None) -> dict:
         """Bind an actual native session, or start the explicitly selected direct API executor."""
@@ -869,18 +899,24 @@ class ResearchService:
         return result
 
     def paper_build(self, task_id: str, source: str, output: Optional[str] = None,
-                    expected_sha256: Optional[str] = None) -> dict:
-        """Build from a Blueprint manifest or TeX entry and freeze its exact sources and PDF.
-        Use paper_accept after actual independent mathematical and PDF review; compilation is not acceptance.
+                    expected_sha256: Optional[str] = None, proof_statuses: Optional[dict[str, str]] = None) -> dict:
+        """Build from a Blueprint manifest or TeX entry and freeze its sources, HTML and PDF.
+        Optional Lean labels are keyed by current proof_id. Use paper_accept after independent review.
         """
         from pharos.orchestration.paper_delivery import build_paper
-        return build_paper(self, task_id, source, output, expected_sha256)
+        return build_paper(self, task_id, source, output, expected_sha256, proof_statuses)
 
     def paper_accept(self, task_id: str, build_id: str, review_task_id: str,
                      pdf_review_task_id: Optional[str] = None) -> dict:
-        """Accept a current TeX build only after structure checks and real, version-bound reviews.
+        """Accept a current TeX build after version-bound reviews and return the delivered HTML and PDF paths.
         The same completed independent review may cover mathematics and all PDF pages.
         Review materials and report format are documented in docs/paper.md; task completion alone is not acceptance.
         """
         from pharos.orchestration.paper_delivery import accept_paper
         return accept_paper(self, task_id, build_id, review_task_id, pdf_review_task_id)
+
+    def paper_deliver(self, task_id: str, acceptance_id: str) -> dict:
+        """Restore delivery of an exact accepted snapshot using its frozen build and original acceptance."""
+        self.components.require('paper_delivery')
+        from pharos.orchestration.paper_delivery import resume_paper_delivery
+        return resume_paper_delivery(self, task_id, acceptance_id)

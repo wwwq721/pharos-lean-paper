@@ -28,7 +28,7 @@ def review_bindings(record):
     return {k: record[k] for k in ('group_id', 'fact_id', 'fact_content_sha256', 'members', 'source_scopes')}
 
 
-def read_group_record(root, group_id, record_revision, *, _snapshots=None, include_review=True):
+def read_group_record(root, group_id, record_revision, *, _snapshots=None, include_review=True, include_members=True):
     root = Path(root).resolve()
     checked_id(group_id, 64, 'group_id')
     checked_id(record_revision, 64, 'record_revision')
@@ -42,7 +42,7 @@ def read_group_record(root, group_id, record_revision, *, _snapshots=None, inclu
     if len({(m['module'], m['name'], m['revision']) for m in record['members']}) != len(record['members']):
         raise ValueError('Duplicate declaration endpoint in the complete group')
     evidence, snapshots = [], {} if _snapshots is None else _snapshots
-    for member in record['members']:
+    for member in record['members'] if include_members else ():
         gid = member['graph_id']
         if gid not in snapshots:
             snapshots[gid] = formal.read_snapshot(root, gid, locator_hint=member)
@@ -133,16 +133,20 @@ def read_group_record(root, group_id, record_revision, *, _snapshots=None, inclu
             '_member_evidence': evidence, '_review': review, '_source_scope_integrity': scope_integrity}
 
 
-def list_group_records(root, fact_id=None, *, unavailable=None, include_review=True):
+def list_group_records(root, fact_id=None, *, unavailable=None, include_review=True, include_members=True,
+                       record_revision=None):
     root = Path(root).resolve()
     records, snapshots = [], {}
     for path in sorted((root / 'formal/blueprint/groups').glob('*/*.json')):
+        if record_revision is not None and path.stem != record_revision:
+            continue
         try:
             # A small immutable header can filter before opening large receipts.
             header = json.loads(path.read_bytes())
             if fact_id is not None and header.get('fact_id') != fact_id:
                 continue
-            records.append(read_group_record(root, path.parent.name, path.stem, _snapshots=snapshots, include_review=include_review))
+            records.append(read_group_record(root, path.parent.name, path.stem, _snapshots=snapshots,
+                                             include_review=include_review, include_members=include_members))
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if unavailable is not None:
                 unavailable.append({'path': path.relative_to(root).as_posix(), 'reason': str(exc)})

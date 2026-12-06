@@ -17,7 +17,7 @@
 | `task_resolve`、`task_continue` | 确认原执行已停止，再显式建立续接任务 |
 | `review_complete` | 交回独立审稿及真实执行来源，完成写入门禁 |
 | `file_read`、`file_write` | 路径相对唯一数据根；写入限普通材料与公共Lean源，不绕过证据门禁 |
-| `paper_build`、`paper_accept` | 为用户请求的论文构建同源网页、依赖图和 PDF，按准确构建核对独立审阅 |
+| `paper_build`、`paper_accept`、`paper_deliver` | 构建同源网页、依赖图和 PDF，登记验收并发布，或恢复已验收稿件的交付 |
 
 工具参数与返回值以当前工具定义为准；来源标签不是身份认证。主 AI 可以直接使用获准工具，不需要让 worker 代交候选证明。
 
@@ -39,6 +39,8 @@ HTTP接口为 `GET /v2/capabilities`、`GET /v2/tools` 和 `POST /v2/tools/<name
 同一声明进入多个审查组时，保留每条中文事实和每次具体审查的身份。声明的 `checks` 列出多次核验，引用边取自实际表达式。定义从当前命题、明确前驱和绑定的源码读取。[知识关系和证据字段](knowledge.md)
 
 普通研究文件的路径相对 `data_root`。用 `file_write` 更新文件时，将普通 `file_read` 返回的 `sha256` 传为 `expected_sha256`。已登记的 TeX 原稿使用 `blueprint_source_write` 和原字节指纹。任务材料可用 `{"fact_id": "准确已有ID"}`、`{"path": "materials/准确路径"}` 或明确文本。`fact_get(fields=["usage"], ...)` 的 `explicit_inputs_and_declared_predecessors` 列出明确的非审稿任务输入和已登记前驱。Lean 实际表达式引用另见 `used_by` 边。
+
+`file_read` 对超过 1 MiB 的文件给出 `status="page_required"`、`size_bytes` 和 `raw_sha256`。将 `raw_sha256` 作为 `expected_sha256` 传给分页读取，或者加 `verify_only=true` 一次核对完整原件。HTTP 工具请求的正文上限是 16 MiB。大型材料先保存再按路径引用。
 
 字段、标签过滤与展示可以独立选择。先查 `knowledge_catalog()`；定义、原始材料和按版本维护的调用示例见 [知识结构与按需查询](knowledge.md)。
 
@@ -80,4 +82,6 @@ HTTP接口为 `GET /v2/capabilities`、`GET /v2/tools` 和 `POST /v2/tools/<name
 
 ## 报告与论文
 
-只有用户请求正式论文时才建 `kind=paper`。`paper_build(task_id, source, output?, expected_sha256?)` 读取 Blueprint 清单或明确的 TeX 入口，返回 `build_id`、`review_materials`。交付 PDF 只在新路径原子创建，已存在或被抢先创建都返回冲突。即使已有 PDF 的 `expected_sha256` 匹配，也要由调用方选择新版本名，向用户报告实际产物路径。`paper_accept(task_id, build_id, review_task_id, pdf_review_task_id?)` 读取该版整份数学内容和实际 PDF 全部页面的独立审阅。普通报告可用 `kind=report`，Markdown 另有预览。四角色的唯一写作指南、专业合同和正式报告字段见[论文接口](paper.md)。
+只有用户请求正式论文时才建 `kind=paper`。`paper_build(task_id, source, output?, expected_sha256?)` 读取 Blueprint 清单或明确的 TeX 入口，返回 `build_id`、`review_materials`。待审 PDF 只在新路径原子创建，已存在或被抢先创建都返回冲突。调用方选择新版本名并报告实际产物路径。`paper_accept(task_id, build_id, review_task_id, pdf_review_task_id?)` 核对该版数学审阅和逐页 PDF 检查，登记验收并发布成品。普通报告可用 `kind=report`，Markdown 另有预览。四角色的唯一写作指南、专业合同和正式报告字段见[论文接口](paper.md)。
+
+`task_list` 给出作者任务执行状态和论文验收概览。`task_get(task_id, paper_acceptance_id?)` 查实际交付的网页与 PDF，分别显示验收的构建、当时的验收规则、活动源文件是否与该版相符，以及交付是否已读回。已有验收而交付中断时，`paper_deliver(task_id, acceptance_id)` 按原编号核对并恢复那一版。成品相符时返回已有路径，目录已有冲突时保留原文件，读权限不足时报告无法确认。

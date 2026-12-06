@@ -9,12 +9,45 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pharos.data_publication import Publication, snapshot
 
 
+def _knowledge_arguments(commands):
+    parser = commands.add_parser('knowledge', help='Inspect and stage unused knowledge-store files')
+    actions = parser.add_subparsers(dest='operation', required=True)
+    inventory = actions.add_parser('inventory')
+    inventory.add_argument('--compare', action='append', default=[], metavar='RECEIPT')
+    for operation in ('preview', 'stage'):
+        action = actions.add_parser(operation)
+        action.add_argument('receipt')
+        action.add_argument('--reference-root', type=Path, action='append', default=[])
+        if operation == 'stage':
+            action.add_argument('--expect', required=True)
+            action.add_argument('--destination', type=Path, required=True)
+    verify = actions.add_parser('verify')
+    verify.add_argument('sha256')
+    compact = actions.add_parser('compact', help='Compress the exact original in its NTFS location')
+    compact.add_argument('receipt')
+    compact.add_argument('--expect', required=True, metavar='RECEIPT_SHA256')
+
+
+def _knowledge(args):
+    from pharos import knowledge_maintenance as maintenance
+    if args.operation == 'inventory':
+        return maintenance.inventory(args.root, args.compare)
+    if args.operation == 'preview':
+        return maintenance.preview(args.root, args.receipt, args.reference_root)
+    if args.operation == 'stage':
+        return maintenance.stage(args.root, args.receipt, args.reference_root, args.expect, args.destination)
+    if args.operation == 'compact':
+        return maintenance.compact(args.root, args.receipt, args.expect)
+    return maintenance.verify_stage(args.root, args.sha256)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('inventory', help='Read the complete generation and original migration fingerprint')
     commands.add_parser('status', help='Read the active maintenance journal')
+    _knowledge_arguments(commands)
     start = commands.add_parser('begin', help='Enter persistent maintenance for two reviewed generations')
     start.add_argument('--staging', type=Path, required=True)
     start.add_argument('--source-sha', required=True)
@@ -43,7 +76,9 @@ def main():
     if os.name != 'nt':
         parser.error('This data publisher requires Windows NTFS')
     job = Publication(args.root)
-    if args.action == 'inventory':
+    if args.action == 'knowledge':
+        result = _knowledge(args)
+    elif args.action == 'inventory':
         result = snapshot(args.root)
     elif args.action == 'status':
         result = job.read() if job.access.paused() else {'maintenance': False}

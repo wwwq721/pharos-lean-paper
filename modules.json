@@ -24,6 +24,7 @@
         "pharos/publication_inventory.py",
         "pharos/publication_windows.py",
         "pharos/data_publication.py",
+        "pharos/knowledge_maintenance.py",
         "scripts/publish-data.py",
         "scripts/install-windows.py",
         "pharos/request.py",
@@ -40,6 +41,7 @@
         "pharos.maintenance",
         "pharos.publication_inventory",
         "pharos.data_publication",
+        "pharos.knowledge_maintenance",
         "pharos.request",
         "pharos.core._util",
         "pharos.core.blueprint_identity",
@@ -50,6 +52,7 @@
         "pharos.platform.file_lock, terminate_process_tree",
         "pharos.maintenance.DataAccess.request",
         "scripts/publish-data.py inventory, begin-edit, begin, position, legacy-acl-status, adopt-cooperative, serve-private, activate, recover, rollback, finish-rollback",
+        "scripts/publish-data.py knowledge inventory, preview, stage, verify, compact",
         "pharos.core._util.atomic_text, data_path, decode_json",
         "pharos.core.blueprint_identity.node_id, correspondence_group_id, canonical_bytes",
         "pharos.request.CURRENT",
@@ -60,6 +63,7 @@
       "checks": [
         "pharos/tests/test_platform.py",
         "pharos/tests/test_data_publication.py",
+        "pharos/tests/test_knowledge_maintenance.py",
         "pharos/tests/test_module_boundaries.py",
         "scripts/tests/test_windows_deployment.py"
       ],
@@ -580,6 +584,7 @@
       "files": [
         "pharos/integrations/lean.py",
         "pharos/integrations/lean_check.py",
+        "pharos/integrations/lean_diagnostics.py",
         "pharos/integrations/lean_dependencies.lean"
       ],
       "imports": [
@@ -920,6 +925,18 @@
           "provider": "paper_delivery",
           "target": "pharos.orchestration.paper_delivery:accept_paper",
           "positional": 5,
+          "keywords": []
+        },
+        {
+          "provider": "paper_delivery",
+          "target": "pharos.orchestration.paper_delivery:paper_task_status",
+          "positional": 2,
+          "keywords": ["acceptance_id", "verify"]
+        },
+        {
+          "provider": "paper_delivery",
+          "target": "pharos.orchestration.paper_delivery:resume_paper_delivery",
+          "positional": 3,
           "keywords": []
         },
         {
@@ -1812,7 +1829,7 @@
     "guides": {
       "title": "操作者与维护者入口、专业说明与导航",
       "interface": 1,
-      "contract": "程序根 skill.md 是唯一使用说明，modify.md 是唯一修改说明；阶段结束按修改说明核查两篇正文、入口与实际版本。旧 docs/use.md、docs/modify.md 只作兼容导航。docs/knowledge.md 给出知识协议，论文团队规范由 paper_writing 发布并冻结。",
+      "contract": "程序根 skill.md 是唯一使用说明，modify.md 是唯一修改说明。发布新版时同步核查两篇正文、当前入口和实际版本。docs/knowledge.md 给出知识协议，论文团队规范由 paper_writing 发布并冻结。",
       "requires": {},
       "files": [
         "README.md",
@@ -1822,8 +1839,6 @@
         ".agents/skills/operate/SKILL.md",
         "skill.md",
         "modify.md",
-        "docs/use.md",
-        "docs/modify.md",
         "docs/architecture.md",
         "docs/cli-and-tools.md",
         "docs/configuration.md",
@@ -1936,9 +1951,9 @@
       "boundary": "发行管理、离线依赖和 Windows 启停入口随安装引导维护。scripts/install-windows.py 作为例外随 platform 冷更新，它负责新机整装并拒绝覆盖已纳管安装。端口/PID 和程序版本以运行的服务为准。"
     },
     {
-      "scope": "scripts/migrate-blueprint.py、scripts/migrate-shared-store.py、scripts/env.sh、scripts/bootstrap.sh、scripts/setup-codex.sh、scripts/keep-mains.sh、config/pharos.env.example、config/pharos-compute.slice、.codex/config.toml、docs/assets/architecture.svg",
+      "scope": "scripts/migrate-blueprint.py、scripts/migrate-shared-store.py、scripts/env.sh、scripts/bootstrap.sh、scripts/setup-codex.sh、scripts/keep-mains.sh、config/pharos.env.example、config/pharos-compute.slice",
       "kind": "peripheral",
-      "boundary": "一次性迁移工具、环境/历史示例、退役启动提示及上游示意图均不由研究服务加载，不作模块替换。 Blueprint迁移只在隔离目标或具有完整外部写排除的发布窗口运行；发布保护接口位于该脚本。"
+      "boundary": "一次性迁移工具、环境/历史示例、退役启动提示均不由研究服务加载，不作模块替换。 Blueprint迁移只在隔离目标或具有完整外部写排除的发布窗口运行；发布保护接口位于该脚本。"
     },
     {
       "scope": "pharos/**/tests/、pharos/conftest.py、scripts/tests/、.git/、.gitignore、__pycache__/",

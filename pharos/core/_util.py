@@ -58,10 +58,12 @@ def utf8_text(data: bytes) -> str:
     return data.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
 
 
-def append_jsonl(path: Path, payload: Dict[str, Any]) -> None:
+def append_jsonl(path: Path, payload: Dict[str, Any], *, deadline: float | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(payload, ensure_ascii=False) + "\n"
-    with file_lock(path.with_name(path.name + ".lock")):
+    with file_lock(path.with_name(path.name + ".lock"), deadline=deadline) as acquired:
+        if not acquired:
+            raise TimeoutError('Journal write lock is busy')
         with path.open("a", encoding="utf-8") as handle:
             handle.write(line)
 
@@ -112,6 +114,15 @@ def page_metadata(text, length, offset, limit):
     more = offset + limit < length
     return {'text': text, 'length': length, 'offset': offset, 'limit': limit,
             'truncated': more, 'next_offset': offset + limit if more else None}
+
+
+def stream_fingerprint(stream, prefix=b''):
+    hasher = hashlib.sha256(prefix)
+    size = len(prefix)
+    for chunk in iter(lambda: stream.read(1 << 20), b''):
+        hasher.update(chunk)
+        size += len(chunk)
+    return hasher.hexdigest(), size
 
 
 def bound_file_page(path, expected, summary, detail, offset, limit):

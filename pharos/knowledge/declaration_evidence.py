@@ -10,7 +10,7 @@ from .evidence import _file_page, _page, checked_id, read_evidence
 
 def read_receipt(ctx, detail, offset, limit):
     root, graph_id, name = ctx['root'], ctx['graph_id'], ctx['name']
-    locator, _, receipt, graph = formal.read_snapshot(root, graph_id)
+    locator, _, receipt, graph = formal.read_snapshot(root, graph_id, view=True)
     sha = locator['receipt_sha256']
     if ctx['revision'] is not None and ctx['revision'] != sha:
         raise ValueError('Receipt revision differs from the requested check')
@@ -24,9 +24,11 @@ def read_receipt(ctx, detail, offset, limit):
         page = _file_page(path, sha, '', detail, offset, limit)
     else:
         summary = {k: node[k] for k in ('name', 'module', 'kind', 'statement', 'has_proof') if k in node}
-        summary.update(check_root=graph['root'], checked_at=receipt.get('checked_at'))
+        summary.update(check_root=graph['root'], checked_at=receipt.get('checked_at'),
+                       recorded_status=receipt['status'], current_validity='not_checked')
         page = _page(json.dumps(summary, ensure_ascii=False, indent=2), offset, limit)
-    return {'revision': sha, 'revision_kind': 'receipt_sha256', 'locator': source, **page}
+    return {'revision': sha, 'revision_kind': 'receipt_sha256', 'locator': source,
+            'representation': 'receipt_text' if detail == 'raw' else 'declaration_summary', **page}
 
 
 def get_declaration_evidence(root: Path, graph_id: str, name: str, evidence: str, *, detail, offset, limit,

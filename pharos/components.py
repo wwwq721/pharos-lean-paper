@@ -15,7 +15,7 @@ TOOL_REQUIRES = {
     'knowledge_catalog': 'knowledge_query', 'relation_get': 'knowledge_query', 'relation_list': 'knowledge_query',
     'lean_check': 'lean_execution', 'lean_statement': 'lean_execution',
     'fact_submit': 'mathematical_review', 'lean_review': 'mathematical_review',
-    'review_complete': 'mathematical_review', 'paper_accept': 'paper_acceptance',
+    'review_complete': 'mathematical_review', 'paper_accept': 'paper_acceptance', 'paper_deliver': 'paper_delivery',
 }
 
 PDF_COMPONENTS = {'.md': 'markdown_pdf', '.tex': 'tex_pdf'}

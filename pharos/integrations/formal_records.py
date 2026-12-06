@@ -7,7 +7,9 @@ from collections import OrderedDict
 import sys
 import threading
 import json
+import mmap
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,100 @@ from pharos.integrations.lean_evidence import graph_id
 _BOUND_CACHE = OrderedDict()
 _BOUND_CACHE_LOCK = threading.Lock()
 _BOUND_CACHE_LIMIT = 64 * 1024 * 1024
+
+_JSON_SPACE = re.compile(rb'[ \t\r\n]*')
+_JSON_STRING = re.compile(rb'"[^"\\]*(?:\\[\s\S][^"\\]*)*"')
+_JSON_VALUE = re.compile(rb'[^,}\] \t\r\n]+')
+_JSON_STRUCTURE = re.compile(_JSON_STRING.pattern + rb'|[{}\[\]]')
+_RECEIPT_VIEW = {key: None for key in (
+    'schema_version', 'mode', 'status', 'source', 'result', 'theorem', 'source_sha256', 'checked_at',
+    'proof_status', 'publication_protocol', 'root_declaration', 'axioms')}
+_RECEIPT_VIEW.update(configuration_files=False, probe_context={'protocol': None},
+    owned_build={'modules': [{'binding_version': None}]},
+    dependencies={key: None for key in ('complete', 'root', 'nodes', 'scope')})
+
+
+def _json_offset(data, offset):
+    return _JSON_SPACE.match(data, offset).end()
+
+
+def _json_value_end(data, start):
+    if data[start:start + 1] in (b'{', b'['):
+        closing = []
+        for match in _JSON_STRUCTURE.finditer(data, start):
+            token = data[match.start()]
+            if token in (123, 91):  # { [
+                closing.append(125 if token == 123 else 93)
+            elif token in (125, 93):  # } ]
+                if closing.pop() != token:
+                    break
+                if not closing:
+                    return match.end()
+    else:
+        pattern = _JSON_STRING if data[start:start + 1] == b'"' else _JSON_VALUE
+        match = pattern.match(data, start)
+        if match:
+            return match.end()
+    raise ValueError('Invalid JSON in Lean receipt')
+
+
+def _json_projection(data, start, selection):
+    """Decode selected JSON fields and skip the other values without allocating them."""
+    if selection is None:
+        end = _json_value_end(data, start)
+        return json.loads(data[start:end]), end
+    if selection is False:
+        return None, _json_value_end(data, start)
+    if data[start:start + 4] == b'null':
+        return None, start + 4
+
+    array = isinstance(selection, list)
+    opening, closing = (b'[', b']') if array else (b'{', b'}')
+    if data[start:start + 1] != opening:
+        raise ValueError('Unexpected receipt field shape')
+    result = [] if array else {}
+    offset = _json_offset(data, start + 1)
+    while data[offset:offset + 1] != closing:
+        if array:
+            item, offset = _json_projection(data, offset, selection[0])
+            result.append(item)
+        else:
+            key_match = _JSON_STRING.match(data, offset)
+            if key_match is None:
+                raise ValueError('Invalid Lean receipt field name')
+            key = json.loads(key_match[0])
+            colon = _json_offset(data, key_match.end())
+            if data[colon:colon + 1] != b':':
+                raise ValueError('Invalid Lean receipt field separator')
+            value_start = _json_offset(data, colon + 1)
+            if key in selection:
+                result[key], offset = _json_projection(data, value_start, selection[key])
+            else:
+                offset = _json_value_end(data, value_start)
+        offset = _json_offset(data, offset)
+        if data[offset:offset + 1] == closing:
+            break
+        if data[offset:offset + 1] != b',':
+            raise ValueError('Invalid Lean receipt JSON separator')
+        offset = _json_offset(data, offset + 1)
+    return result, offset + 1
+
+
+def _receipt_view(path, expected):
+    # Hash and parse the same snapshot even if another process changes the source.
+    hasher = hashlib.sha256()
+    with path.open('rb') as source, tempfile.TemporaryFile() as snapshot:
+        for chunk in iter(lambda: source.read(1 << 20), b''):
+            hasher.update(chunk)
+            snapshot.write(chunk)
+        if hasher.hexdigest() != expected:
+            raise ValueError('Evidence file changed: ' + str(path))
+        snapshot.flush()
+        with mmap.mmap(snapshot.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            receipt, end = _json_projection(data, _json_offset(data, 0), _RECEIPT_VIEW)
+            if not isinstance(receipt, dict) or _json_offset(data, end) != len(data):
+                raise ValueError('Invalid Lean receipt')
+    return path, receipt
 
 
 def _memory_size(value):
@@ -136,7 +232,7 @@ def check_receipt_binding(root, record, files, receipt):
             raise ValueError('Receipt and association disagree: ' + key)
 
 
-def load_receipt_snapshot(root: Path, locator: dict[str, Any], *, _preloaded=None):
+def load_receipt_snapshot(root: Path, locator: dict[str, Any], *, _preloaded=None, view=False):
     """Validate exact stored bytes; relocation is explicit, never guessed."""
     if locator.get('schema_version') not in {1, 2, 3}:
         raise ValueError('Unsupported dependency locator format')
@@ -156,8 +252,12 @@ def load_receipt_snapshot(root: Path, locator: dict[str, Any], *, _preloaded=Non
             or graph_id(original['receipt_sha256']) != locator['graph_id']):
         raise ValueError('Unsupported dependency evidence or inconsistent graph identity')
     source = data_path(root, locator['source'])
-    receipt_path, receipt = (_preloaded if _preloaded is not None else
-                             read_bound_json(root, locator['receipt_file'], original['receipt_sha256']))
+    if _preloaded is not None:
+        receipt_path, receipt = _preloaded
+    elif view and 'graph' not in original:
+        receipt_path, receipt = _receipt_view(data_path(root, locator['receipt_file']), original['receipt_sha256'])
+    else:
+        receipt_path, receipt = read_bound_json(root, locator['receipt_file'], original['receipt_sha256'])
     lean_evidence.require_publication(receipt, receipt_path=receipt_path, receipt_sha256=original['receipt_sha256'])
     if archive:
         origin = Path(archive['origin_root'])
@@ -187,7 +287,7 @@ def load_receipt_snapshot(root: Path, locator: dict[str, Any], *, _preloaded=Non
     return original, receipt, graph
 
 
-def read_exact_snapshot(root: Path, graph_id: str, locator_hint):
+def read_exact_snapshot(root: Path, graph_id: str, locator_hint, *, view=False):
     """Read one original receipt and check its source and graph bindings."""
     root = Path(root).resolve()
     if not re.fullmatch(r'[0-9a-f]{24}', graph_id):
@@ -198,7 +298,10 @@ def read_exact_snapshot(root: Path, graph_id: str, locator_hint):
         sha = locator_hint['receipt_sha256']
         if not re.fullmatch(r'[0-9a-f]{64}', sha) or lean_evidence.graph_id(sha) != graph_id:
             raise ValueError('Locator hint does not match graph identity')
-        path, receipt = read_bound_json(root, locator_hint['receipt_file'], sha)
+        if view:
+            path, receipt = _receipt_view(data_path(root, locator_hint['receipt_file']), sha)
+        else:
+            path, receipt = read_bound_json(root, locator_hint['receipt_file'], sha)
         locator = {'schema_version':3, 'graph_id':graph_id,
                    'origin':'lean_declaration_export' if receipt.get('mode') == 'declaration' else 'lean_proof_term_export',
                    'receipt_file':str(path.relative_to(root)), 'receipt_sha256':sha,

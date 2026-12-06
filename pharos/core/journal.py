@@ -31,6 +31,7 @@ class FindingJournal:
         verifiable: Optional[bool] = None,
         links: Optional[Dict[str, Any]] = None,
         glossary: Optional[Dict[str, str]] = None,
+        write_deadline: float | None = None,
         **extra: Any,
     ) -> str:
         """Publish a finding (claim + evidence). Returns its id.
@@ -67,5 +68,6 @@ class FindingJournal:
                 "glossary": glossary or {},
                 **extra,
             },
+            deadline=write_deadline,
         )
         return entry_id

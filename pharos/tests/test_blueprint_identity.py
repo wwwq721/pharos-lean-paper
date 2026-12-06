@@ -430,7 +430,10 @@ def test_blueprint_check_timeout_has_stage_and_durable_event(tmp_path, monkeypat
     finally:
         CURRENT.reset(token)
     assert result['status']=='timeout' and result['error']['stage']=='native_parse'
-    assert any('native_parse' in p.read_text(encoding='utf-8') for p in (tmp_path/'global_memory').rglob('*.jsonl') if p.is_file())
+    path = tmp_path / result['diagnostic']['path']
+    row = json.loads(path.read_bytes())['entries'][0]
+    assert row['id'] == result['diagnostic']['id'] and row['stage'] == 'native_parse'
+    assert not (tmp_path / 'global_memory').exists()
 
 
 def test_paper_check_through_public_service_uses_private_receipts_and_no_shared_timeout(tmp_path, monkeypatch):

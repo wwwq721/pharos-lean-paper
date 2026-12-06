@@ -92,12 +92,13 @@ def presentation_files() -> dict[str, str]:
         (root / _PRESENTATION / name).read_bytes()).hexdigest() for name in _PRESENTATION_FILES}
 
 
-def annotate_proof_targets(staged: Path, document: dict) -> None:
+def annotate_proof_targets(staged: Path, document: dict, status_text: dict | None = None) -> None:
     """Label display targets from the already parsed proof records, not inference."""
     by_path = {}
     for node in document['nodes']:
         for proof in node['proofs']:
-            by_path.setdefault(proof['source']['path'], []).append((proof['source']['start'], node['label']))
+            status = status_text.get(proof.get('proof_id')) if status_text is not None else None
+            by_path.setdefault(proof['source']['path'], []).append((proof['source']['start'], node['label'], status))
     pattern = re.compile(r'\\begin\{(?:proof|pharosalternateproof)\}')
     for name, rows in by_path.items():
         path = staged / name
@@ -105,8 +106,11 @@ def annotate_proof_targets(staged: Path, document: dict) -> None:
         matches = list(pattern.finditer(re.sub(r'(?<!\\)%[^\n]*', lambda m:' '*len(m[0]), text)))
         if len(matches) != len(rows):
             raise ValueError('Display target count differs from parsed proofs: '+name)
-        for match, (_, label) in reversed(list(zip(matches, sorted(rows)))):
-            text = text[:match.end()]+r'\pharosprooftarget{'+label+'}'+text[match.end():]
+        for match, (_, label, status) in reversed(list(zip(matches, sorted(rows, key=lambda row: row[0])))):
+            annotation = r'\pharosprooftarget{'+label+'}'
+            if status:
+                annotation += r'\pharosproofstatus{'+status+'}'
+            text = text[:match.end()]+annotation+text[match.end():]
         path.write_text(text, encoding='utf-8', newline='\n')
 
 
@@ -146,13 +150,16 @@ def prepare_print_presentation(staged: Path, entry: Path, environments: list[str
                     current = stack.pop()
                     current['segments'].append((current['start'], match.start()))
                     segments = [(start,end) for start,end in current['segments'] if
-                        re.sub(r'\\(?:proves|pharosprooftarget|uses)\s*\{[^{}]*\}', '', masked[start:end]).strip()]
+                        re.sub(r'\\(?:proves|pharosprooftarget|pharosproofstatus|uses)\s*\{[^{}]*\}', '', masked[start:end]).strip()]
                     target = re.search(r'\\pharosprooftarget\{([^{}]+)\}', text[current['segments'][0][0]:match.start()])
+                    status = re.search(r'\\pharosproofstatus\{([^{}]+)\}', text[current['segments'][0][0]:match.start()])
                     terminal_nested = current.get('nested_end',-1) > max((end for _,end in segments),default=-1)
                     for index,(start,end) in enumerate(segments):
                         title = '证明' if name=='proof' else '证明（另一证明）'
                         if index: title += '（续）'
                         if target: title += r'：\ref{'+target[1]+'}'
+                        if not index and status:
+                            title += r'\quad{\mdseries\small '+status[1]+'}'
                         edits.append((start, '\n'+r'\begin{pharosproofblock}{'+title+'}\n'))
                         edits.append((end, '\n'+(r'\popQED' if index==len(segments)-1 and not terminal_nested else '')+r'\end{pharosproofblock}'+'\n'))
                     if not segments or terminal_nested:
@@ -198,7 +205,7 @@ def prepare_print_presentation(staged: Path, entry: Path, environments: list[str
             'tex_resource':resource.relative_to(staged).as_posix()}
 
 
-def _proof_display_parts(document, node, title):
+def _proof_display_parts(document, node, title, status=None):
     """Split rendering views, including a native paragraph around a block.
 
     Shallow wrapper views borrow children without append/reparent operations;
@@ -240,9 +247,10 @@ def _proof_display_parts(document, node, title):
         if kind in ('explanation','nested'):
             parts.append({'kind':kind,'fragment':view})
         elif view.textContent.strip() or any(getattr(c,'nodeName','') not in
-                ('par','proves','uses','pharosprooftarget','#text') for c in children):
-            parts.append({'kind':kind,'title':title,'fragment':view})
+                 ('par','proves','uses','pharosprooftarget','pharosproofstatus','#text') for c in children):
+            parts.append({'kind':kind,'title':title,'fragment':view,'status':status})
             title='证明（续）'
+            status=None
     return parts
 
 
@@ -255,6 +263,8 @@ def configure_blueprint_presentation(resources: Path | None = None):
     root = resources or Path(__file__).resolve().parents[2] / _PRESENTATION
     class pharosprooftarget(Command):
         args = 'label:str'
+    class pharosproofstatus(Command):
+        args = 'status:str'
     class pharosexplanation(Environment):
         blockType = True
     class pharosalternateproof(Environment):
@@ -272,6 +282,7 @@ def configure_blueprint_presentation(resources: Path | None = None):
     def options(values, document):
         original(values, document)
         document.context.addGlobal('pharosprooftarget', pharosprooftarget)
+        document.context.addGlobal('pharosproofstatus', pharosproofstatus)
         document.addPackageResource(PackageTemplateDir(path=root/'native-templates'))
         document.addPackageResource(PackageCss(path=root/'pharos-mathboxes.css'))
         def prepare():
@@ -288,7 +299,9 @@ def configure_blueprint_presentation(resources: Path | None = None):
                     title = '证明' if typ=='proof' else '证明（另一证明）'
                     targets = node.getElementsByTagName('pharosprooftarget')
                     node.userdata['pharos_display_target'] = (document.context.labels.get(targets[0].attributes['label']) if targets else None)
-                    node.userdata['pharos_display_parts'] = _proof_display_parts(document,node,title)
+                    statuses = node.getElementsByTagName('pharosproofstatus')
+                    status = statuses[0].attributes['status'] if statuses else None
+                    node.userdata['pharos_display_parts'] = _proof_display_parts(document,node,title,status)
         document.addPostParseCallbacks(210, prepare)
     blueprint.ProcessOptions = options
 
@@ -444,10 +457,12 @@ from plasTeX.client import collect_renderer_config
 from plasTeX.Compile import run
 versions={name: metadata.version(name) for name in ('leanblueprint','plasTeX','plastexdepgraph','pygraphviz')}
 sys.path.insert(0,sys.argv[4])
-from pharos.orchestration.paper import configure_native_images,configure_blueprint_evidence,configure_blueprint_presentation,execution_identity
+from pharos.orchestration.paper import (configure_native_images, configure_blueprint_evidence,
+    configure_blueprint_presentation, configure_static_dependency_page, execution_identity)
 configure_native_images()
 configure_blueprint_evidence()
 configure_blueprint_presentation(Path(sys.argv[5]))
+configure_static_dependency_page(Path(sys.argv[2]).parent)
 external_audit=None
 if sys.argv[3]:
     from pharos.orchestration.paper import configure_external_graph
@@ -517,6 +532,74 @@ Path(sys.argv[2], 'execution-identity.json').write_text(json.dumps(execution_ide
 
 
 
+def _static_dependency_template(template):
+    graph = '<div id="graph"></div>'
+    script_start = '<script src="js/d3.min.js"></script>'
+    script_end = "{% for js in config.html5.get('extra-js', []) %}"
+    if any(template.count(part) != 1 for part in (graph, script_start, script_end)):
+        raise ValueError('Dependency graph template lacks the native graph and script slots')
+    template = template.replace(graph, '<div id="graph" style="overflow:auto">{{ graph.pharos_inline_svg(dot) }}</div>')
+    template = template.replace(
+        """<button class="dep-closebtn">{{ icon('cross') }}</button>""",
+        '<button class="dep-closebtn" type="button" aria-label="关闭">×</button>')
+    start, end = template.index(script_start), template.index(script_end)
+    if start >= end:
+        raise ValueError('Dependency graph template has invalid script order')
+    return template[:start] + """
+<script>
+document.getElementById("graph").addEventListener("click", function (event) {
+    const node = event.target.closest("g.node");
+    const name = node && node.querySelector("title");
+    const panel = name && document.getElementById(name.textContent.trim() + "_modal");
+    if (!panel) return;
+    event.preventDefault();
+    document.querySelectorAll(".dep-modal-container").forEach(item => { item.style.display = "none"; });
+    panel.style.display = "block";
+    panel.querySelectorAll(".thm").forEach(item => { item.style.display = "block"; });
+});
+document.querySelectorAll(".dep-closebtn").forEach(button => {
+    button.addEventListener("click", () => { button.closest(".dep-modal-container").style.display = "none"; });
+});
+document.getElementById("legend_title").addEventListener("click", function () {
+    const list = document.querySelector("#Legend dl");
+    list.hidden = !list.hidden;
+});
+</script>
+""" + template[end:]
+
+
+def configure_static_dependency_page(staging):
+    """Lay out the native graph at build time so local files need no browser worker."""
+    from hashlib import sha256
+    import plastexdepgraph.Packages.depgraph as native
+    from pygraphviz import AGraph
+
+    def inline_svg(graph, dot):
+        drawing = AGraph(string=dot)
+        for node in graph.nodes:
+            if drawing.has_node(node.id) and node.url:
+                drawing.get_node(node.id).attr['URL'] = node.url
+        svg = drawing.draw(format='svg', prog='dot').decode('utf-8')
+        return svg[svg.index('<svg'):]
+
+    native.DepGraph.pharos_inline_svg = inline_svg
+    default = Path(native.__file__).parent.parent / 'templates/dep_graph.html'
+    original = native.ProcessOptions
+
+    def options(values, document):
+        values = dict(values)
+        source = Path(values.get('tpl', default))
+        if not source.is_file():
+            source = default
+        template = _static_dependency_template(source.read_text(encoding='utf-8')).encode('utf-8')
+        path = staging / ('dependency-template-' + sha256(template).hexdigest()[:16] + '.html')
+        path.write_bytes(template)
+        values['tpl'] = str(path)
+        original(values, document)
+
+    native.ProcessOptions = options
+
+
 def _graph_digest(value):
     import hashlib,json
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8')).hexdigest()
@@ -577,17 +660,14 @@ def configure_external_graph(payload_path,output):
     if template.count(anchor)!=1: raise ValueError('Pinned native dependency template changed')
     fragment=r"""
 {% for external in graph.pharos_external_nodes|default([]) %}
-<div class="dep-modal-container" id="{{ external.graph_id }}_modal"><div class="dep-modal-content">
-<button class="dep-closebtn">×</button><h2>外稿引用 · {{ external.label }}</h2>
+<div class="dep-modal-container" id="{{ external.graph_id }}_modal" data-reference-kind="external_reference"><div class="dep-modal-content">
+<button class="dep-closebtn" type="button" aria-label="关闭">×</button><h2>外稿引用 · {{ external.label }}</h2>
 <p>{{ external.document }} · {{ external.revision }}</p>
 <a href="{{ external.href }}">打开冻结的外稿准确版本和原文</a>
 </div></div>
 {% endfor %}
 """
     template=template.replace(anchor,anchor+fragment)
-    literal=".renderDot(`{{ dot.replace('\\n','') }}`)"
-    if literal not in template: raise ValueError('Pinned native DOT template changed')
-    template=template.replace(literal,'.renderDot({{ dot|tojson }})')
     adapted=Path(payload_path).with_name('external-graph-template.html');adapted.write_bytes(template.encode('utf-8'))
     original_options=native.ProcessOptions
     def options(values,document):
@@ -632,7 +712,7 @@ def configure_external_graph(payload_path,output):
             'scope':'Real plastexdepgraph local DOT plus explicit external reference nodes; all external statement/proof phases retained; no fake local theorem.',
             'renderer_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             'native_template_sha256':hashlib.sha256(upstream.read_bytes()).hexdigest(),
-            'adapted_template_sha256':hashlib.sha256(adapted.read_bytes()).hexdigest()}
+            'adapted_template_sha256':hashlib.sha256(_static_dependency_template(template).encode('utf-8')).hexdigest()}
         (output/'external-graph.json').write_bytes(json.dumps(report,ensure_ascii=False,sort_keys=True,indent=2).encode('utf-8'))
     return finish
 

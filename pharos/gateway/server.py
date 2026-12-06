@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 from typing import Any, Dict, List, Literal, Optional
 
 from pharos.request import CURRENT, ReviewPending
@@ -345,29 +346,35 @@ def relation_list(fact_id: Optional[str] = None, relation_type: str = '', labels
 
 def relation_get(relation_id: str, labels: Optional[List[str]] = None,
                  evidence: Optional[str] = None, detail: str = 'summary',
-                 offset: int = 0, limit: int = 2000, schema_version: Optional[str] = None) -> Dict[str, Any]:
+                 offset: int = 0, limit: int = 2000, schema_version: Optional[str] = None,
+                 artifact_sha256: Optional[str] = None) -> Dict[str, Any]:
     """Read one exact relation and requested labels. Add one evidence kind from
     knowledge_catalog; detail=summary or raw selects a summary or a character page.
-    Use the evidence page's next offset for its continuation."""
+    For group receipt raw pages, use artifact_sha256 from the receipt summary on every page."""
     from pharos.knowledge.relations import get_relation
     try:
         return get_relation(_data_root(), relation_id=relation_id, labels=labels, evidence=evidence,
-                            detail=detail, offset=offset, limit=limit, schema_version=schema_version)
+                            detail=detail, offset=offset, limit=limit, schema_version=schema_version,
+                            artifact_sha256=artifact_sha256)
     except ValueError as exc:
         return {'error': str(exc)}
 
 
 def fact_evidence(evidence: str, fact_id: Optional[str] = None, detail: str = 'summary',
                   offset: int = 0, limit: int = 2000, schema_version: Optional[str] = None,
-                  revision: Optional[str] = None, graph_id: Optional[str] = None, name: str = '') -> Dict[str, Any]:
+                  revision: Optional[str] = None, graph_id: Optional[str] = None, name: str = '',
+                  artifact_sha256: Optional[str] = None) -> Dict[str, Any]:
     """Read one evidence kind for a fact_id or a declaration in a particular check (graph_id + name).
     Discover kinds with knowledge_catalog. Select summary or a raw character page.
+    For group receipt raw pages select artifact_sha256 from the summary.
     For later pages repeat the returned revision and schema_version with the same selector, detail and kind."""
     from pharos.knowledge.evidence import get_fact_evidence
     try:
         if (fact_id is None) == (graph_id is None):
             raise ValueError('Select exactly one of fact_id or graph_id/name')
         if graph_id is not None:
+            if artifact_sha256 is not None:
+                raise ValueError('graph_id already selects a single receipt')
             from pharos.knowledge.declaration_evidence import get_declaration_evidence
             return get_declaration_evidence(_data_root(), graph_id, name, evidence, detail=detail,
                                             offset=offset, limit=limit, schema_version=schema_version,
@@ -375,7 +382,8 @@ def fact_evidence(evidence: str, fact_id: Optional[str] = None, detail: str = 's
         if name:
             raise ValueError('A declaration name requires graph_id')
         return get_fact_evidence(_data_root(), fact_id=fact_id, evidence=evidence, detail=detail,
-                                 offset=offset, limit=limit, schema_version=schema_version, revision=revision)
+                                 offset=offset, limit=limit, schema_version=schema_version, revision=revision,
+                                 artifact_sha256=artifact_sha256)
     except ValueError as exc:
         return {'error': str(exc)}
 
@@ -418,25 +426,27 @@ def _run_formal(source, theorem, fact_id, timeout, review_correspondence,
 
     if paper_only is None:
         paper_only = document is not None
+    root = _data_root()
+    scope = {'document': document, 'node_id': node_id, 'stage': stage, 'proof_id': proof_id, 'fact_id': fact_id}
     try:
         deadline = execution.resolve_deadline(timeout)
-        root = _data_root()
         if document is None:
             if node_id is not None or stage != 'statement' or proof_id is not None or paper_only:
                 raise ValueError('Blueprint node, proof phase and paper_only require a registered document')
             result = execution.check_declaration(root, source=source, theorem=theorem,
                 project=_context().get('config', {}).get('lean_project'),
                 runtime_root=_context().get('config', {}).get('runtime_root'),
-                mode=mode, timeout=timeout, deadline=deadline)
+                mode=mode, timeout=timeout, deadline=deadline, failure_scope=scope)
             if 'declaration' in result:
-                _publish_research_check(root, result, deadline)
-                execution.check_deadline(deadline, 'declaration_binding')
+                with execution.published_evidence(result):
+                    _publish_research_check(root, result, deadline)
+                    execution.check_deadline(deadline, 'declaration_binding')
         else:
             from pharos.blueprint.checks import check_blueprint_node
             result = check_blueprint_node(root, document=document, node_id=node_id,
                 source=source, theorem=theorem, stage=stage, proof_id=proof_id, mode=mode,
                 timeout=timeout, deadline=deadline, publish_declaration=not paper_only,
-                publisher=_publish_research_check)
+                publisher=_publish_research_check, fact_id=fact_id)
         result.update(document=document, fact_id=fact_id,
                       correspondence_status='not_reviewed', linked=False)
         if fact_id:
@@ -444,22 +454,24 @@ def _run_formal(source, theorem, fact_id, timeout, review_correspondence,
             if review_correspondence:
                 result['correspondence_review'] = {'status':'not_requested',
                     'reason':'Call lean_review with the complete group and source scopes'}
-        if not paper_only:
+        if not paper_only and result['status'] in {'checked', 'formalized', 'verified'}:
             receipt = result.get('receipt', {})
-            _log_lean_verification(root, claim='Lean check: ' + theorem,
-                evidence=receipt.get('error') or 'status: ' + result['status'],
-                verifiable=False, author=_author(), fact_id=fact_id,
-                links={'source':source, 'receipt':receipt.get('result')}, method='lean',
-                status=result['status'], linked=False)
+            with execution.published_evidence(result):
+                try:
+                    _log_lean_verification(root, claim='Lean check: ' + theorem,
+                        evidence=receipt.get('error') or 'status: ' + result['status'],
+                        verifiable=False, author=_author(), fact_id=fact_id,
+                        links={'source':source, 'receipt':receipt.get('result')}, method='lean',
+                        status=result['status'], linked=False, write_deadline=min(deadline, time.monotonic() + 0.25))
+                except OSError as exc:
+                    result['verification_log_error'] = str(exc)
+                execution.check_deadline(deadline, 'verification_recording')
         return result
     except TimeoutError as exc:
-        phase = getattr(exc, 'stage', 'blueprint_check' if document is not None else 'lean_execution')
-        if not paper_only:
-            _log_lean_verification(_data_root(), claim='Lean check: ' + theorem,
-                evidence=str(exc), verifiable=False, author=_author(), fact_id=fact_id,
-                method='lean', status='timeout', linked=False, links={'stage':phase})
-        return {'status':'timeout', 'linked':False, 'fact_id':fact_id,
-                'error':{'code':'timeout','stage':phase,'message':str(exc)}}
+        result = execution.timeout_response(root, exc, source=source, theorem=theorem, mode=mode,
+            paper_only=paper_only, scope=scope,
+            default_stage='blueprint_check' if document is not None else 'lean_execution')
+        return {**result, 'fact_id': fact_id}
     except (OSError, ValueError, TypeError) as exc:
         return {'status':'error', 'linked':False, 'fact_id':fact_id, 'error':str(exc)}
 

@@ -199,11 +199,14 @@ def _write_locators(directory, locators):
                                                      ensure_ascii=False, separators=(',', ':')))
 
 
-def _write_failure(path, receipt, timeline):
+def _write_failure(path, receipt, timeline, *, persist=True):
     receipt.setdefault('timings',{}).update(timeline.report())
     if path.exists():
         receipt['result'] = None
         receipt['existing_result_file'] = str(path)
+        return receipt
+    if not persist:
+        receipt['result'] = None
         return receipt
     path.parent.mkdir(parents=True,exist_ok=True)
     fd,name=tempfile.mkstemp(prefix=path.name+'.',suffix='.pending',dir=path.parent)
@@ -383,6 +386,7 @@ class _BuildHistory:
         self.read_only = read_only
         self.records = {}
         self.candidates = {}
+        self.observation_sources = {}
         directories = {destination.parent}
         if read_only and destination.parent.name == 'paper-receipts':
             research = destination.parent.with_name('receipts')
@@ -439,6 +443,43 @@ class _BuildHistory:
                   'literal_includes')
         self.records[path] = {(m['module'], m['input_fingerprint']): {k: m.get(k) for k in fields}
                               for m in modules if isinstance(m, dict) and m.get('returncode') == 0}
+        groups = {m['external_group'] for m in modules}
+        for group in (original.get('owned_build') or {}).get('external_inputs', []):
+            if group['group_id'] in groups:
+                origin = str(path) if group.get('probe_method') == 'lean_process' else group.get('probe_receipt')
+                self.observation_sources[(str(path), group['group_id'])] = origin
+
+    def restore_observation(self, reused_path, group):
+        """Verify the genuine old observation when its fast pointer was unusable."""
+        group_id = group['group_id']
+        origin = self.observation_sources.get((reused_path, group_id))
+        if not origin:
+            return False
+        try:
+            path = Path(origin)
+            if path.parent not in self.directories or path.is_symlink() or path.resolve() != path:
+                return False
+            with self.timeline.phase('restore_probe_original', receipt=path.name):
+                data = path.read_bytes()
+                self.timeline.history_reads += 1
+                self.timeline.history_bytes += len(data)
+                original = json.loads(data)
+                if original.get('result') != str(path):
+                    return False
+                lean_evidence.require_publication(original, path, hashlib.sha256(data).hexdigest())
+                if not any(item['external_group'] == group_id for item in _certified_modules(original)):
+                    return False
+                build = original['owned_build']
+                saved = next((g for g in build['external_inputs'] if g['group_id'] == group_id), None)
+                if (not saved or saved.get('probe_method') != 'lean_process'
+                        or saved['request'] != group['request'] or saved['inventory_id'] != group['inventory_id']
+                        or lean_environment.fingerprint(build['inventories'][saved['inventory_id']]) != group['inventory_id']):
+                    return False
+                if not self.read_only:
+                    _index_observed(path, original, self.timeline, only={group_id})
+                return True
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
 
     def find(self, module, fingerprint, command, group, inventory):
         key = (module['module'], fingerprint)
@@ -470,7 +511,7 @@ def _probe_key(context,request):
 def _certified_modules(receipt):
     build=receipt.get('owned_build') or {}
     if (receipt.get('status') not in {'error','verified','checked','formalized'}
-            or build.get('schema_version')!=2):
+            or build.get('schema_version')!=2 or receipt.get('snapshot_retention_error')):
         return []
     context=receipt.get('probe_context')
     if (not isinstance(context,dict) or context.get('protocol')!=5 or not context.get('tools')
@@ -501,8 +542,17 @@ def _probe_body(receipt):
     return lean_environment.fingerprint([receipt['probe_context'],receipt['owned_build']])
 
 
-def _index_observed(path,receipt,timeline,*,missing_only=False):
+def _new_build_evidence(receipt):
+    unique_loads = receipt.get('new_load_inventory_groups', [])
+    return any(module.get('rebuilt') is not False or not module.get('reused_from')
+               or module['external_group'] in unique_loads
+               for module in _certified_modules(receipt))
+
+
+def _index_observed(path,receipt,timeline,*,missing_only=False,only=None):
     accepted={m['external_group'] for m in _certified_modules(receipt)}
+    if only is not None:
+        accepted.intersection_update(only)
     checksum=None
     for g in receipt['owned_build']['external_inputs']:
         if g['group_id'] not in accepted or g.get('probe_method')!='lean_process':
@@ -575,15 +625,23 @@ class _ProbeHistory:
         return None
 
 
-def _freeze_source(path: Path, receipt_path: Path, data: bytes) -> dict[str, str]:
+def _freeze_source(path: Path, receipt_path: Path, data: bytes, *, pending=None) -> dict[str, str]:
     sha = hashlib.sha256(data).hexdigest()
     frozen = receipt_path.parent / 'sources' / (sha + '.lean')
+    if pending is None:
+        _store_frozen_source(frozen, data)
+    elif pending.setdefault(frozen, data) != data:
+        raise ValueError('Frozen Lean source hash collision')
+    return {'path': str(frozen), 'sha256': sha}
+
+
+def _store_frozen_source(frozen: Path, data: bytes) -> None:
     frozen.parent.mkdir(parents=True, exist_ok=True)
     if frozen.exists():
         if frozen.read_bytes() != data:
             raise ValueError('Frozen Lean source hash collision')
     else:
-        fd, temporary = tempfile.mkstemp(prefix=sha + '.', suffix='.tmp', dir=frozen.parent)
+        fd, temporary = tempfile.mkstemp(prefix=frozen.stem + '.', suffix='.tmp', dir=frozen.parent)
         try:
             with os.fdopen(fd, 'wb') as handle:
                 handle.write(data)
@@ -594,7 +652,6 @@ def _freeze_source(path: Path, receipt_path: Path, data: bytes) -> dict[str, str
                     raise ValueError('Frozen Lean source hash collision') from None
         finally:
             Path(temporary).unlink(missing_ok=True)
-    return {'path': str(frozen), 'sha256': sha}
 
 
 def _preflight_dependencies(project: Path, run=None) -> None:
@@ -716,7 +773,7 @@ def _owned_header_closure(candidates):
 def _prepare_owned(source: Path, project: Path, bin_dir: Path, paths: list[str],
                    env: dict[str, str], deadline: float, receipt: dict[str, Any],
                    receipt_path: Path, inventory: lean_evidence.CheckFiles, timeline: _Timeline, *,
-                   paper_work: Path | None = None) -> tuple[str | None, list[dict[str, Any]]]:
+                   paper_work: Path | None = None, pending_snapshots=None) -> tuple[str | None, list[dict[str, Any]]]:
     """Use Lake's graph, then compile only owned sources; never call lake build."""
     libraries = receipt['source_roots']
     if not libraries:
@@ -808,10 +865,13 @@ def _prepare_owned(source: Path, project: Path, bin_dir: Path, paths: list[str],
             raise ValueError(f'Lake owned source resolution mismatch: {name}')
         source_bytes = path.read_bytes()
         code = source_bytes.decode('utf-8')
-        snapshot_dir = receipt_path.parent/'sources'
-        snapshot_name = snapshot_dir/(hashlib.sha256(source_bytes).hexdigest()+'.lean')
-        with inventory.guard.writing([snapshot_dir,snapshot_name]):
-            snapshot = _freeze_source(path, receipt_path, source_bytes)
+        if pending_snapshots is None:
+            snapshot_dir = receipt_path.parent / 'sources'
+            snapshot_name = snapshot_dir / (hashlib.sha256(source_bytes).hexdigest() + '.lean')
+            with inventory.guard.writing([snapshot_dir, snapshot_name]):
+                snapshot = _freeze_source(path, receipt_path, source_bytes)
+        else:
+            snapshot = _freeze_source(path, receipt_path, source_bytes, pending=pending_snapshots)
         receipt.setdefault('owned_source_snapshots', []).append({'source': str(path), **snapshot})
         if snapshot['sha256'] != inventory.digest(path):
             raise ValueError(f'Owned source changed after Lean import parsing: {name}')
@@ -885,6 +945,8 @@ def _prepare_owned(source: Path, project: Path, bin_dir: Path, paths: list[str],
         group=observed[request_key]
         fingerprint=lean_environment.module_binding(module['source_sha256'],group['group_id'],own_files,
             environment_key, options, literal_includes=module.get('literal_includes'))
+        if name == own_source and pending_snapshots is not None:
+            receipt['target_input_fingerprint'] = fingerprint
         artifact = (Path(module['library']['artifact_root']) / Path(*name.split('.')).with_suffix('.olean')).resolve()
         module['artifact'] = str(artifact)
         command = [str(lean), '-R', module['library']['source_root'], *options,
@@ -906,6 +968,11 @@ def _prepare_owned(source: Path, project: Path, bin_dir: Path, paths: list[str],
             entry.update(artifacts=previous[0]['artifacts'], command=previous[0]['command'],
                          compiler_command=previous[0]['compiler_command'], returncode=0,
                          rebuilt=False, reused_from=previous[1])
+            if (pending_snapshots is not None and group['probe_method'] == 'lean_process'
+                    and not history.restore_observation(previous[1], group)):
+                retained_loads = receipt.setdefault('new_load_inventory_groups', [])
+                if group['group_id'] not in retained_loads:
+                    retained_loads.append(group['group_id'])
         else:
             artifact.parent.mkdir(parents=True, exist_ok=True)
             # Protect every compiled input across Lean's read. Never hold a denied-write handle
@@ -935,6 +1002,7 @@ def _prepare_owned(source: Path, project: Path, bin_dir: Path, paths: list[str],
                         entry['elapsed_seconds'] = round(time.monotonic() - start, 3)
                 inventory.guard.check()
                 if result.returncode:
+                    receipt['stdout'], receipt['stderr'] = result.stdout, result.stderr
                     raise ValueError(f'Owned Lean compilation failed: {name}: {result.stdout[:5000]} {result.stderr[:1000]}')
                 parts = lean_evidence.artifact_parts(private)
                 expected = {artifact.with_name(p.name):lean_evidence.digest(p) for p in parts}
@@ -1074,6 +1142,7 @@ def _check_file_locked(
     runner: str | None = None,
     mode: str = 'proof',
     read_only_project: bool = False,
+    compact_failures: bool = False,
     _paper_work: Path | None = None,
     _locked_project: Path | None = None,
     _locked_source: Path | None = None,
@@ -1097,6 +1166,8 @@ def _check_file_locked(
     project_dir = _locked_project or Path(project).expanduser().resolve()
     receipt_path = Path(result_file).expanduser().resolve() if result_file else Path(str(source) + ".pharos-result.json")
     selected_runner = 'cached' if read_only_project else (runner or os.environ.get("PHAROS_LEAN_RUNNER", "lake"))
+    pending_snapshots = {} if compact_failures else None
+    diagnostic_paths = {'paper_work': str(_paper_work)} if _paper_work else {}
     # Engineering initialization precedes every trusted input/search-path
     # decision. Metadata is filled only after that phase has completed.
     metadata = {'lean_toolchain':None, 'lake_manifest_sha256':None, 'mathlib':None}
@@ -1143,15 +1214,46 @@ def _check_file_locked(
         inventory.recheck_sets()
         check_environment()
 
+    def finish_failure() -> dict[str, Any]:
+        persist = not compact_failures or _new_build_evidence(receipt)
+        if getattr(inventory.guard, 'failure', None):
+            receipt.pop('target_input_fingerprint', None)
+        if not persist and diagnostic_paths:
+            receipt['diagnostic_transient_paths'] = diagnostic_paths
+        if persist:
+            try:
+                for path, data in (pending_snapshots or {}).items():
+                    # The bytes were captured before the failure. Complete their
+                    # archival copy even when a later input change failed the guard.
+                    _store_frozen_source(path, data)
+            except (OSError, ValueError) as exc:
+                # Keep this run available for recovery without offering a partial
+                # archive as a certified module source.
+                receipt['snapshot_retention_error'] = str(exc)
+        result = _write_failure(receipt_path, receipt, timeline, persist=persist)
+        if result.get('result') and result.get('new_load_inventory_groups'):
+            # The original is durable first. The next run can rebuild a missing
+            # pointer if no time remains to record this optional private lookup.
+            try:
+                _index_observed(receipt_path, result, timeline, only=set(result['new_load_inventory_groups']))
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                pass
+        return result
+
     def finish() -> dict[str, Any]:
         for key in ("stdout", "stderr"):
             if isinstance(receipt.get(key), bytes):
                 receipt[key] = receipt[key].decode("utf-8", errors="replace")
-        receipt_path.parent.mkdir(parents=True, exist_ok=True)
         stage = None
         try:
             if receipt['status'] == 'error':
-                return _write_failure(receipt_path, receipt, timeline)
+                return finish_failure()
+            receipt_path.parent.mkdir(parents=True, exist_ok=True)
+            for path, data in (pending_snapshots or {}).items():
+                guard = (inventory.guard.writing([path.parent, path]) if inventory.guard
+                         else contextlib.nullcontext())
+                with guard:
+                    _store_frozen_source(path, data)
             if receipt_path.exists():
                 raise FileExistsError('The destination already holds an immutable receipt')
             receipt['publication_protocol'] = {'version':4, 'nonce':uuid.uuid4().hex}
@@ -1200,7 +1302,7 @@ def _check_file_locked(
             name=(timeline.interrupted or {}).get('stage','receipt_publication')
             receipt.update(status='error',proof_status='unchecked',error='Lean check timed out during '+name if timed_out else str(exc),
                            error_detail={'code':'timeout' if timed_out else 'publication_failed','stage':name})
-            return _write_failure(receipt_path,receipt,timeline)
+            return finish_failure()
         finally:
             if stage is not None: stage.unlink(missing_ok=True)
             inventory.close()
@@ -1287,7 +1389,9 @@ def _check_file_locked(
         return finish()
     receipt["source_sha256"] = hashlib.sha256(source_bytes).hexdigest()
     try:
-        receipt['source_snapshot'] = _freeze_source(source, receipt_path, source_bytes)
+        # The compiler uses this directory for its removable probe and build scratch.
+        receipt_path.parent.mkdir(parents=True, exist_ok=True)
+        receipt['source_snapshot'] = _freeze_source(source, receipt_path, source_bytes, pending=pending_snapshots)
     except (OSError, ValueError) as exc:
         receipt['error'] = f'Cannot freeze Lean source: {exc}'
         return finish()
@@ -1392,7 +1496,8 @@ def _check_file_locked(
             phase = time.monotonic()
             with timeline.phase('owned_prepare'):
                 owned_module, owners = _prepare_owned(source, project_dir, bin_dir, receipt['import_paths'],
-                    env, deadline, receipt, receipt_path, inventory, timeline, paper_work=_paper_work)
+                    env, deadline, receipt, receipt_path, inventory, timeline, paper_work=_paper_work,
+                    pending_snapshots=pending_snapshots)
             receipt.setdefault('timings', {})['owned_prepare_seconds'] = round(time.monotonic() - phase, 3)
             if owners:
                 selected_runner = receipt['runner'] = 'cached'
@@ -1421,10 +1526,12 @@ def _check_file_locked(
                                          encoding="utf-8", newline="", delete=False) as temp:
             temp.write(checked_code)
             temp_path = Path(temp.name)
+            diagnostic_paths['check_source'] = str(temp_path)
             inventory.guard.private.add(temp_path)
         with tempfile.NamedTemporaryFile(suffix='.json', prefix='.pharos-export-',
                                          dir=_paper_work or receipt_path.parent, delete=False) as exported:
             export_file = Path(exported.name)
+            diagnostic_paths['export_file'] = str(export_file)
         env['PHAROS_EXPORT_FILE'] = str(export_file)
         if selected_runner == "cached":
             receipt["import_paths"] = lean_environment.cached_import_paths(project_dir, receipt)
@@ -1525,7 +1632,7 @@ def _check_with_lock(file: str | Path, project: str | Path, *, theorem: str | No
                toolchain_bin: str | Path | None = None, capture_declaration: bool = False,
                capture_dependencies: bool = False, runner: str | None = None,
                mode: str = 'proof', deadline: float | None = None, read_only_project: bool = False, publication: dict,
-               runtime_root=None, real_started=None, real_deadline=None) -> dict[str, Any]:
+               runtime_root=None, real_started=None, real_deadline=None, compact_failures=False) -> dict[str, Any]:
     """One budget and one shared-source lock cover preparation, builds and the check."""
     started = time.monotonic()
     deadline = min(started + timeout, deadline) if deadline is not None else started + timeout
@@ -1536,7 +1643,7 @@ def _check_with_lock(file: str | Path, project: str | Path, *, theorem: str | No
     options = dict(theorem=theorem, timeout=timeout, result_file=result_file,
                    toolchain_bin=toolchain_bin, capture_declaration=capture_declaration,
                    capture_dependencies=capture_dependencies, runner=runner, mode=mode,
-                   read_only_project=read_only_project)
+                   read_only_project=read_only_project, compact_failures=compact_failures)
     directory = Path(project).expanduser().resolve()
     source = Path(file).expanduser().resolve()
     destination = (Path(result_file).expanduser().resolve() if result_file else
@@ -1583,7 +1690,8 @@ def _check_with_lock(file: str | Path, project: str | Path, *, theorem: str | No
                    'error': (f'Lean check timed out after {timeout:g} seconds (total lock, preparation, build and evidence budget)'
                              if isinstance(exc, subprocess.TimeoutExpired) else str(exc)),
                    'returncode': None, 'stdout': '', 'stderr': '', 'timings': timeline.report()}
-        return _write_failure(destination,receipt,timeline) if safe_destination else receipt
+        return (_write_failure(destination, receipt, timeline, persist=not compact_failures)
+                if safe_destination else receipt)
 
 
 def check_file(file: str | Path, project: str | Path, *, theorem: str | None = None,
@@ -1592,7 +1700,7 @@ def check_file(file: str | Path, project: str | Path, *, theorem: str | None = N
                capture_dependencies: bool = False, runner: str | None = None,
                mode: str = 'proof', deadline: float | None = None,
                publication: dict | None = None, read_only_project: bool = False,
-               runtime_root: str | Path | None = None) -> dict[str, Any]:
+               runtime_root: str | Path | None = None, compact_failures: bool = False) -> dict[str, Any]:
     """The optional output records actual visibility and return times separately from the immutable bytes."""
     real_start=time.perf_counter()
     start=time.monotonic()
@@ -1607,7 +1715,7 @@ def check_file(file: str | Path, project: str | Path, *, theorem: str | None = N
         toolchain_bin=toolchain_bin,capture_declaration=capture_declaration,capture_dependencies=capture_dependencies,
         runner=runner,mode=mode,deadline=limit,publication=timing,read_only_project=read_only_project,
         runtime_root=runtime_root,
-        real_started=real_start,real_deadline=real_start+budget)
+        real_started=real_start,real_deadline=real_start+budget,compact_failures=compact_failures)
     end=time.monotonic()
     timing['return_seconds']=time.perf_counter()-real_start
     timing['deadline_seconds']=budget

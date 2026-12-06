@@ -1,5 +1,5 @@
 """Actual Blueprint/Graphviz cross-document rendering, without TeX compilation."""
-import json,shutil
+import json,re,shutil
 from pathlib import Path
 import pytest
 from pharos.blueprint import parse_document
@@ -48,6 +48,7 @@ def test_real_native_graph_has_external_version_links_and_both_dependency_phases
     card=report['targets'][0];assert (output/card['href']).is_file()
     html=(output/'dep_graph_document.html').read_text(encoding='utf-8')
     assert 'pharos_external_' in html and 'external_reference' in html and card['href'] in html
+    assert re.search(r'<div id="graph"[^>]*><svg\b', html) and 'renderDot(' not in html
     dot=(output/report['artifacts'][0]['dot']).read_text(encoding='utf-8')
     assert 'external_reference' in dot and 'statement' in dot and 'proof' in dot
     svg=(output/report['artifacts'][0]['svg']).read_text(encoding='utf-8')

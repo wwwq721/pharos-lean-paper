@@ -56,7 +56,10 @@ def _reset_evidence_reads(*, enabled=True):
 
 
 def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    from pharos.core._util import stream_fingerprint
+
+    with path.open('rb') as stream:
+        return stream_fingerprint(stream)[0]
 
 
 def _accepted(response: Any) -> bool:
@@ -264,16 +267,16 @@ def snapshot_records(root: Path, *, wanted=None):
             continue
 
 
-def read_snapshot(root: Path, graph_id: str, *, locator_hint=None, allow_index_fallback=True):
+def read_snapshot(root: Path, graph_id: str, *, locator_hint=None, allow_index_fallback=True, view=False):
     """Read exact evidence; an untrusted hint may locate but never authenticate it."""
     root = Path(root).resolve()
     if not re.fullmatch(r'[0-9a-f]{24}', graph_id):
         raise ValueError('Invalid graph_id')
     if not allow_index_fallback:
-        return read_exact_snapshot(root, graph_id, locator_hint)
+        return read_exact_snapshot(root, graph_id, locator_hint, view=view)
     if isinstance(locator_hint, dict):
         try:
-            return read_exact_snapshot(root, graph_id, locator_hint)
+            return read_exact_snapshot(root, graph_id, locator_hint, view=view)
         except ValueError:
             # A historical relocation may have a small explicit wrapper. A
             # bad hint must never trigger a full scan of unrelated receipts.
@@ -283,7 +286,7 @@ def read_snapshot(root: Path, graph_id: str, *, locator_hint=None, allow_index_f
             locator = json.loads(index.read_text(encoding='utf-8'))
             if locator.get('graph_id') != graph_id:
                 raise ValueError('Historical locator identity differs from requested graph')
-            original, receipt, graph = _load_snapshot(root, locator)
+            original, receipt, graph = _load_snapshot(root, locator, view=view)
             return locator, original, receipt, graph
     # Prefer the exact small index; _load_snapshot hashes and qualifies the one
     # selected original once, without walking unrelated receipt files.
@@ -294,12 +297,12 @@ def read_snapshot(root: Path, graph_id: str, *, locator_hint=None, allow_index_f
         except (OSError, ValueError, TypeError):
             locator = None
         if isinstance(locator, dict) and locator.get('graph_id') == graph_id:
-            original, receipt, graph = _load_snapshot(root, locator)
+            original, receipt, graph = _load_snapshot(root, locator, view=view)
             return locator, original, receipt, graph
     locator = next(snapshot_records(root, wanted=graph_id), None)
     if locator is None:
         raise ValueError('Unknown graph_id: ' + graph_id)
-    original, receipt, graph = _load_snapshot(root, locator)
+    original, receipt, graph = _load_snapshot(root, locator, view=view)
     return locator, original, receipt, graph
 
 

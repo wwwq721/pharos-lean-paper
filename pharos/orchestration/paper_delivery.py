@@ -13,7 +13,8 @@ from pharos.platform import file_lock
 from pharos.resources import route_files
 from pharos.tasks import digest
 from .paper_structure import check_structure, raw_hash, source_set
-from .paper_formalization import dependency_inventory, requirements, validate as validate_formalization
+from .paper_formalization import (PROOF_STATUS_TEXT, dependency_inventory, proof_statuses,
+                                  requirements, validate as validate_formalization)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,7 +69,8 @@ def _compile(root, path, snapshot, workspace):
     if not all(p.is_relative_to(staged.resolve()) and p.is_file() for p in (web_entry, print_entry)):
         raise ValueError('Blueprint web/print entries must be staged inputs')
     presentation = presentation_files()
-    annotate_proof_targets(staged, snapshot['blueprint'])
+    status_text = {key: PROOF_STATUS_TEXT[value] for key, value in snapshot.get('proof_statuses', {}).items()}
+    annotate_proof_targets(staged, snapshot['blueprint'], status_text)
     web = workspace / 'web'
     graph_payload=external_graph_payload(snapshot,staged)
     environment = (blueprint_web(web_entry,web,graph_projection=graph_payload) if graph_payload is not None
@@ -183,7 +185,7 @@ def _paper_output(service, source, output):
     return target
 
 
-def build_paper(service, task_id, source, output=None, expected_sha256=None):
+def build_paper(service, task_id, source, output=None, expected_sha256=None, labels=None):
     from .paper_publication import pdf_identity, publish_new_pdf
     task = service._store().get(task_id)
     if task['input']['kind'] != 'paper':
@@ -214,7 +216,10 @@ def build_paper(service, task_id, source, output=None, expected_sha256=None):
         structure = check_structure(before)
         if structure['status'] != 'pass':
             raise ValueError('Blueprint structure is invalid: ' + '; '.join(map(str, structure['issues'])))
-        compiled, web, staged, environment = _compile(service.root, path, before, Path(workspace))
+        requested = requirements(task['input'].get('paper_requirements'))
+        statuses = proof_statuses(before['blueprint'], requested['level'], labels)
+        compiled, web, staged, environment = _compile(
+            service.root, path, {**before, 'proof_statuses': statuses}, Path(workspace))
         with file_lock(service.root / '.blueprint.lock'):
             after = source_set(service.root, path)
             if after['source_fingerprint'] != before['source_fingerprint']:
@@ -234,7 +239,7 @@ def build_paper(service, task_id, source, output=None, expected_sha256=None):
             record = {'schema_version': 4, 'task_id': task_id, 'status': 'compiled',
                       'document_role': document_role,
                       'task_input_sha256': task['input_sha256'],
-                      'paper_requirements': requirements(task['input'].get('paper_requirements')),
+                       'paper_requirements': requested, 'proof_statuses': statuses,
                       'formalization_inventory': dependency_inventory(service.root, after),
                       'publication':{'mode':'windows_native_create_only','file_identity':pdf_identity(compiled)},
                       'source': path.relative_to(service.root).as_posix(), 'format': 'blueprint',
@@ -278,7 +283,7 @@ def build_paper(service, task_id, source, output=None, expected_sha256=None):
     paths += [record['policy'], build_path.relative_to(service.root).as_posix()]
     return {'output': str(target), 'scope': 'Blueprint web and PDF compilation only',
             'build_id': build_id, 'build_record': build_path.relative_to(service.root).as_posix(),
-            'web': (build_dir / 'web').relative_to(service.root).as_posix(),
+             'web': (build_dir / 'web').relative_to(service.root).as_posix(), 'proof_statuses': statuses,
             'structure': structure, 'policy_sha256': rule_hash,
             'review_materials': [{'path': p} for p in dict.fromkeys(paths)]}
 
@@ -330,22 +335,130 @@ def _report(service, review_id, paper_task, record, build_path, *, independent=T
     return report
 
 
-def accept_paper(service, task_id, build_id, review_task_id, pdf_review_task_id=None):
-    if not re.fullmatch(r'[a-f0-9]{64}', build_id):
-        raise ValueError('Invalid paper build_id')
-    from .paper_publication import guard_pdf
-    store, task = service._store(), service._store().get(task_id)
+def _paper_task(service, task_id):
+    store = service._store()
+    task = store.get(task_id)
     if task['input']['kind'] != 'paper':
-        raise ValueError('Paper acceptance requires a paper task')
+        raise ValueError('Paper delivery requires a paper task')
     if digest(task['input']) != task['input_sha256']:
         raise ValueError('Paper task inputs changed after creation')
-    build_path = store.path(task_id) / 'paper/builds' / (build_id + '.json')
+    return store, task
+
+
+def _paper_record(directory, identifier, field, *, ignored=()):
+    if not isinstance(identifier, str) or not re.fullmatch(r'[a-f0-9]{64}', identifier):
+        raise ValueError('Invalid paper ' + field)
+    path = directory / (identifier + '.json')
+    row = json.loads(path.read_bytes())
+    if (not isinstance(row, dict) or row.get(field) != identifier
+            or digest({key: value for key, value in row.items() if key != field and key not in ignored}) != identifier):
+        raise ValueError('Stored paper record was changed: ' + field)
+    return path, row
+
+
+def _paper_build_record(directory, task, build_id):
+    path, record = _paper_record(directory / 'builds', build_id, 'build_id')
+    if (record.get('task_id') != task['task_id'] or record.get('task_input_sha256') != task['input_sha256']
+            or record.get('schema_version') != 4 or record.get('format') != 'blueprint'
+            or record.get('publication', {}).get('mode') != 'windows_native_create_only'):
+        raise ValueError('Paper record requires a protected Blueprint build for this task')
+    return path, record
+
+
+def _paper_acceptance(directory, task, acceptance_id):
+    _, acceptance = _paper_record(directory / 'acceptances', acceptance_id, 'acceptance_id', ignored=('accepted_at',))
+    build_path, record = _paper_build_record(directory, task, acceptance['build_id'])
+    keys = ('task_input_sha256', 'source_fingerprint', 'document_revision', 'policy_sha256', 'pdf_sha256')
+    if (acceptance.get('status') != 'accepted' or acceptance.get('schema_version') != 4
+            or any(acceptance.get(k) != record.get(k) for k in keys)):
+        raise ValueError('Stored acceptance does not bind this frozen paper build')
+    return acceptance, build_path, record
+
+
+def _latest_record(directory, time_field):
+    try:
+        entries = list(directory.iterdir())
+    except FileNotFoundError:
+        return None
+    rows = []
+    for path in entries:
+        if path.suffix == '.json':
+            row = json.loads(path.read_bytes())
+            rows.append((row[time_field], path.stem))
+    return max(rows, default=(None, None))[1]
+
+
+def _output_root(service):
+    return Path(service.config.get('output_root') or service.root / 'output')
+
+
+def paper_task_status(service, task, *, acceptance_id=None, verify=True):
+    """Read the recorded acceptance independently of the author task's execution."""
+    from .paper_publication import paper_delivery_status
+
+    directory = service._store().path(task['task_id']) / 'paper'
+    state = {'execution_status': task['status']}
+    latest = None
+    try:
+        latest = _latest_record(directory / 'builds', 'created_at')
+        if latest is not None:
+            _paper_build_record(directory, task, latest)
+        state['latest_build_id'] = latest
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        state['latest_build_error'] = str(error)
+    try:
+        selected = acceptance_id or _latest_record(directory / 'acceptances', 'accepted_at')
+        if selected is None:
+            return {**state, 'acceptance': {'status': 'not_accepted'}, 'delivery': {'status': 'not_accepted'}}
+        acceptance, _, record = _paper_acceptance(directory, task, selected)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        return {**state, 'acceptance': {'status': 'unavailable', 'reason': str(error)},
+                'delivery': {'status': 'unavailable'}}
+    state['acceptance'] = {key: acceptance[key] for key in (
+        'status', 'acceptance_id', 'build_id', 'accepted_at', 'policy_sha256', 'document_revision', 'scope')}
+    state['latest_build_accepted'] = latest == record['build_id'] if 'latest_build_id' in state else None
+    if verify:
+        try:
+            match = all(raw_hash(service._inside(row['path'])) == row['raw_sha256'] for row in record['sources'])
+            state['active_source_files'] = 'match' if match else 'changed'
+        except (OSError, ValueError):
+            state['active_source_files'] = 'unavailable'
+        try:
+            state['acceptance']['current_policy'] = policy()[1] == record['policy_sha256']
+        except (OSError, ValueError):
+            state['acceptance']['current_policy'] = None
+    state['delivery'] = paper_delivery_status(_output_root(service), record, verify=verify)
+    return state
+
+
+def resume_paper_delivery(service, task_id, acceptance_id):
+    """Republish only an already accepted snapshot, independent of later drafts."""
+    from .paper_publication import deliver_paper, paper_delivery_status
+
+    store, task = _paper_task(service, task_id)
     with file_lock(store.path(task_id) / '.paper.lock'):
-        record = json.loads(build_path.read_text(encoding='utf-8'))
-        if record.get('build_id') != build_id or digest({k: v for k, v in record.items() if k != 'build_id'}) != build_id:
-            raise ValueError('Paper build record was changed')
-        if record['task_id'] != task_id or record.get('schema_version') != 4 or record['format'] != 'blueprint' or record.get('publication',{}).get('mode')!='windows_native_create_only':
-            raise ValueError('Formal acceptance requires a current protected create-only Blueprint build')
+        acceptance, build_path, record = _paper_acceptance(store.path(task_id) / 'paper', task, acceptance_id)
+        output_root = _output_root(service)
+        state = paper_delivery_status(output_root, record, verify=True)
+        if state['status'] == 'delivered':
+            return {**acceptance, 'delivery': {key: state[key] for key in ('html', 'pdf')}}
+        if state['status'] != 'missing':
+            raise ValueError('Cannot restore paper delivery: ' + state.get('reason', state['status']))
+        frozen_policy = json.loads(service._inside(record['policy']).read_bytes())
+        if digest(frozen_policy) != record['policy_sha256']:
+            raise ValueError('Frozen paper policy differs from the accepted build')
+        build_dir = build_path.with_suffix('')
+        for row in record['sources']:
+            if raw_hash(build_dir / 'sources' / row['path']) != row['raw_sha256']:
+                raise ValueError('Frozen build source changed: ' + row['path'])
+        return {**acceptance, 'delivery': deliver_paper(output_root, build_dir, record)}
+
+
+def accept_paper(service, task_id, build_id, review_task_id, pdf_review_task_id=None):
+    from .paper_publication import guard_pdf, verify_pdf_links, deliver_paper
+    store, task = _paper_task(service, task_id)
+    with file_lock(store.path(task_id) / '.paper.lock'):
+        build_path, record = _paper_build_record(store.path(task_id) / 'paper', task, build_id)
         target = service._inside(record['pdf'])
         with (file_lock(target.with_name(target.name + '.lock')), file_lock(service.root / '.blueprint.lock'),
               guard_pdf(target,record['pdf_sha256'],record['publication']['file_identity']), ExitStack() as evidence_guard):
@@ -376,6 +489,11 @@ def accept_paper(service, task_id, build_id, review_task_id, pdf_review_task_id=
             for check in ('mathematics', 'structure', 'references'):
                 if math.get('checks', {}).get(check) is not True:
                     raise ValueError('Paper reviewer did not pass ' + check)
+            written_route = math.get('written_proof_route')
+            if (not isinstance(written_route, dict) or written_route.get('passed') is not True
+                    or not isinstance(written_route.get('summary'), str)
+                    or not written_route['summary'].strip()):
+                raise ValueError('Paper reviewer must pass and explain the written proof route')
             audited = math['nodes']
             expected_nodes = {n['node_id'] for n in structure['nodes']}
             if set(audited) != expected_nodes:
@@ -389,13 +507,14 @@ def accept_paper(service, task_id, build_id, review_task_id, pdf_review_task_id=
             claim = claim.get('manuscript_claim') if isinstance(claim, dict) else None
             levels = {requirements(task['input'].get('paper_requirements'))['level'],
                       claim.get('level') if isinstance(claim, dict) else None}
-            if levels & {'statements', 'proof_route'}:
+            positive_labels = any(value != 'unverified' for value in record.get('proof_statuses', {}).values())
+            if levels & {'statements', 'proof_route'} or positive_labels:
                 from pharos.integrations import lean_environment
                 lean_root = service.root / 'lean'
                 project = lean_environment.configured_project(service.config) or lean_root
                 acquired = evidence_guard.enter_context(lean_environment.project_lock(project, source_root=lean_root))
                 if not acquired:
-                    raise ValueError('Lean sources are busy; retry strong paper acceptance')
+                    raise ValueError('Lean sources are busy; retry paper acceptance with Lean evidence')
             formalization = validate_formalization(service.root, task, record, math,
                 store.get(review_task_id)['input']['materials'], current, project_locks=evidence_guard)
             visual = math if not pdf_review_task_id or pdf_review_task_id == review_task_id else _report(
@@ -406,7 +525,9 @@ def accept_paper(service, task_id, build_id, review_task_id, pdf_review_task_id=
                 from pypdf import PdfReader
             except ImportError as exc:
                 raise ValueError('Formal PDF acceptance needs the optional paper dependency pypdf') from exc
-            pages = len(PdfReader(target).pages)
+            pdf_reader = PdfReader(target)
+            verify_pdf_links(pdf_reader)
+            pages = len(pdf_reader.pages)
             checked = visual.get('checked_pages')
             if (not isinstance(checked, list) or any(type(p) is not int for p in checked)
                     or sorted(checked) != list(range(1, pages + 1))):
@@ -430,8 +551,9 @@ def accept_paper(service, task_id, build_id, review_task_id, pdf_review_task_id=
                 if {k: v for k, v in previous.items() if k != 'accepted_at'} != {
                         k: v for k, v in accepted.items() if k != 'accepted_at'}:
                     raise ValueError('Stored acceptance record was changed')
-                return previous
-            atomic_text(acceptance_path,
-                        json.dumps(accepted, ensure_ascii=False, indent=2) + '\n')
-            store.event(task_id, 'paper_accepted', accepted)
-    return accepted
+                accepted = previous
+            else:
+                atomic_text(acceptance_path, json.dumps(accepted, ensure_ascii=False, indent=2) + '\n')
+                store.event(task_id, 'paper_accepted', accepted)
+            delivery = deliver_paper(_output_root(service), build_dir, record)
+    return {**accepted, 'delivery': delivery}

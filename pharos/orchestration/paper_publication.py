@@ -10,6 +10,110 @@ from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
+import shutil
+import stat
+from uuid import uuid4
+
+
+def verify_pdf_links(reader):
+    """Verify the actual print result, including links in proof headings."""
+    names = reader.named_destinations
+    pages = [page.indirect_reference for page in reader.pages]
+    for page_number, page in enumerate(reader.pages, 1):
+        for item in page.get('/Annots', []):
+            link = item.get_object()
+            if link.get('/Subtype') != '/Link':
+                continue
+            action = link.get('/A')
+            if link.get('/AA') or (action and (action.get('/S') != '/GoTo' or action.get('/Next'))):
+                raise ValueError(f'PDF page {page_number} has a link action outside the current PDF')
+            destination = link.get('/Dest') if action is None else action.get('/D')
+            if isinstance(destination, str):
+                target = names.get(destination)
+                if target is not None and reader.get_destination_page_number(target) >= 0:
+                    continue
+            elif isinstance(destination, list) and destination and destination[0] in pages:
+                continue
+            raise ValueError(f'PDF page {page_number} has a missing internal link target: {destination}')
+
+
+def _delivery_target(output_root, record):
+    output_root = output_root.resolve()
+    parent = (output_root / 'papers').resolve()
+    if parent.parent != output_root:
+        raise ValueError('Paper delivery directory escapes the configured output root')
+    pdf_name = Path(record['pdf']).name
+    target = parent / (Path(pdf_name).stem[:56] + '-' + record['build_id'][:16])
+    if target.resolve().parent != parent:
+        raise ValueError('Paper delivery path escapes its output directory')
+    expected = {('web/' + row['path']): row['sha256'] for row in record['web_files']}
+    if 'web/index.html' not in expected or not any(
+            name.startswith('web/dep_graph') and name.endswith('.html') for name in expected):
+        raise ValueError('Paper delivery requires the frozen HTML entry and dependency graph')
+    expected[pdf_name] = record['pdf_sha256']
+    return target, pdf_name, expected
+
+
+def _delivery_paths(target, pdf_name):
+    return {'html': str(target / 'web/index.html'), 'pdf': str(target / pdf_name)}
+
+
+def _matches_delivery(root, expected):
+    def unreadable(error):
+        raise error
+
+    files = {Path(directory, name).relative_to(root).as_posix()
+             for directory, _, names in os.walk(root, onerror=unreadable) for name in names}
+    if files != expected.keys():
+        return False
+    for name, fingerprint in expected.items():
+        hasher = hashlib.sha256()
+        with (root / name).open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1 << 20), b''):
+                hasher.update(chunk)
+        if hasher.hexdigest() != fingerprint:
+            return False
+    return True
+
+
+def paper_delivery_status(output_root, record, *, verify):
+    try:
+        target, pdf_name, expected = _delivery_target(output_root, record)
+        try:
+            directory = stat.S_ISDIR(target.stat().st_mode)
+        except FileNotFoundError:
+            return {'status': 'missing'}
+        if not directory or verify and not _matches_delivery(target, expected):
+            return {'status': 'conflict'}
+    except (OSError, ValueError) as error:
+        return {'status': 'unavailable', 'reason': str(error)}
+    if not verify:
+        return {'status': 'not_checked'}
+    return {'status': 'delivered', **_delivery_paths(target, pdf_name)}
+
+
+def deliver_paper(output_root, build_dir, record):
+    """Publish a verified local website and the separate PDF once per build."""
+    target, pdf_name, expected = _delivery_target(output_root, record)
+    parent = target.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        # A normal directory inherits the output directory's ACL. Windows
+        # Python's private tempfile ACL would follow a moved website.
+        stage = parent / ('.paper-' + uuid4().hex)
+        stage.mkdir()
+        try:
+            shutil.copytree(build_dir / 'web', stage / 'web')
+            shutil.copyfile(build_dir / 'document.pdf', stage / pdf_name)
+            if not _matches_delivery(stage, expected):
+                raise ValueError('Staged paper delivery differs from the accepted build')
+            os.rename(stage, target)
+        finally:
+            if stage.exists() and stage.resolve() == stage and stage.parent == parent:
+                shutil.rmtree(stage)
+    if not target.is_dir() or not _matches_delivery(target, expected):
+        raise ValueError('Existing paper delivery differs from the accepted build')
+    return _delivery_paths(target, pdf_name)
 
 
 def _api():

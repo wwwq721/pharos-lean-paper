@@ -71,6 +71,8 @@ if page["next_offset"] is not None:
 | 文稿节点及其关系 | `fact_get(kind="blueprint_node", node_id=...)`。新关系 `blueprint_fact` 从节点指向准确事实，`blueprint_lean` 从陈述或某一证明指向实际声明，`blueprint_uses` 从引用节点指向被引节点。`source_scope` 标阶段及证明编号，无法定位的项列入 `unresolved`。跨稿目标要有准确版本 |
 | 独立 Lean 声明 | 用 `fact_search(kind="lean", ...)` 找候选。用 `fact_get` 的 `module/name/revision` 指定声明版本，或用 `graph_id/name` 指定一次检查中的节点。用 `fact_evidence(graph_id=..., name=..., evidence="lean_receipt")` 读该节点摘要或那次原始回执的指定字符页 |
 
+读取整组保存的 Lean 回执时，`fact_evidence` 或 `relation_get` 的 `lean_receipt` 摘要给出各份原件和当时的检查结果。要读原文，传 `detail="raw"` 和其中一份 `files[].sha256` 作为 `artifact_sha256`。续页保持这份 SHA 和所选组记录版本，结果为单份原件的 `receipt_text`。要连续读很多页，可以用返回的 `locator.path` 与 `locator.sha256` 调 `file_read`。用 `file_read(verify_only=true, expected_sha256=...)` 一次核对整份原件字节。摘要记录当时的结果。查询当前有效性时，用 `fact_get` 读取相应声明，或单独查看该组关系的有效性标签。
+
 未要求的标签和证据从返回值中省略。主动查询证据时，`available` 表示读到了选定记录，`absent` 表示原本没有该项，`unavailable` 会说明文件缺失、绑定不符等原因。一个历史文件可读与其现在仍支持原命题是两种判断。分页的 `length`、`offset`、`next_offset` 在证据页中均以 Unicode 字符计数，`truncated` 表明还有下文；每页证据最多 16,000 字符，关系列表的 offset 按条数计，每页最多 100 条。
 
 ## 命题、任务材料和审稿依据的维护位置
@@ -81,7 +83,7 @@ if page["next_offset"] is not None:
 
 `fact_submit` 发布前对待写文本运行正式读取器，逐项比对陈述、证明、术语和有序前驱。复用已有编号也要比对这四项。旧编号算法会忽略某些空白差异；若只在这种宽松比较下相同，发布返回 `accepted=false`，并在 `write_error` 指出已有编号及差异字段。检索、文字证明证据和任务材料使用同一原件。
 
-旧原件保留原字节与编号，继续按原格式读取。旧文件的重复分段标题或重复顶层字段使内容无法唯一确定时，单读会要求核对冻结送审稿。共享同一数据根的程序应先统一升级读取端，再写新版原件。[字段读写](../pharos/core/fact_files.py) · [经公开接口的回归用例](../pharos/tests/test_reviewed_fact_roundtrip.py)
+旧原件保留原字节与编号，继续按原格式读取。旧文件的重复分段标题或重复顶层字段使内容无法唯一确定时，单读会要求核对冻结送审稿。[字段读写](../pharos/core/fact_files.py) · 维护源码回归用例为 `pharos/tests/test_reviewed_fact_roundtrip.py`。
 
 | 改动 | 负责的程序 |
 | --- | --- |

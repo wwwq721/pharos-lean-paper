@@ -712,10 +712,13 @@ def plan(target, source, selected, everything, baseline=None):
             desired[name] = candidate[name]
         else:
             del desired[name]
-    anchors = {"docs/use.md", "docs/modify.md"}
-    if (anchors <= old.get("guides", {}).get("files", {}).keys() and
-            not anchors <= desired.get("guides", {}).get("files", {}).keys()):
-        raise ValueError("This release must preserve both operator guide entry points")
+    root_guides = {"skill.md", "modify.md"}
+    legacy_guides = {"docs/use.md", "docs/modify.md"}
+    previous_guides = old.get("guides", {}).get("files", {}).keys()
+    next_guides = desired.get("guides", {}).get("files", {}).keys()
+    retiring_legacy_guides = legacy_guides <= previous_guides and not legacy_guides <= next_guides
+    if (root_guides <= previous_guides or retiring_legacy_guides) and not root_guides <= next_guides:
+        raise ValueError("This release must provide both program-root guides: skill.md and modify.md")
     live_guides = guides_only(names, old, desired)
     validate_dependencies(desired, allow_legacy=live_guides)
     before, after = file_map(old), file_map(desired)

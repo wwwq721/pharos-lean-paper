@@ -14,6 +14,11 @@ from pharos.tasks import digest, paper_requirements as requirements
 LEVELS = ('ordinary', 'statements', 'proof_route')
 COMPARISONS = ('objects', 'quantifiers', 'norms', 'measures', 'constants', 'strictness', 'witnesses')
 RECEIPT_BINDING = ('receipt_file', 'receipt_sha256', 'source', 'source_sha256')
+PROOF_STATUS_TEXT = {
+    'verified': '本证明已由 Lean 核验',
+    'statement_only': '命题有 Lean 证明，本证明未核验',
+    'unverified': '本证明未取得 Lean 核验',
+}
 
 
 def _source(source):
@@ -34,6 +39,17 @@ def inventory(document):
                            'source': _source(proof['source']), 'uses': proof['uses'],
                            'lean_candidates': sorted(c['name'] for c in proof['lean_candidates'])})
     return result
+
+
+def proof_statuses(document, level, supplied=None):
+    proof_ids = {row['proof_id'] for row in inventory(document) if row['stage'] == 'proof'}
+    supplied = {} if supplied is None else supplied
+    if not isinstance(supplied, dict) or supplied.keys() - proof_ids:
+        raise ValueError('Lean status must identify a proof in the current manuscript')
+    if any(not isinstance(value, str) or value not in PROOF_STATUS_TEXT for value in supplied.values()):
+        raise ValueError('Unknown proof Lean status')
+    default = {'ordinary': 'unverified', 'statements': 'statement_only', 'proof_route': 'verified'}[level]
+    return {key: supplied.get(key, default) for key in sorted(proof_ids)}
 
 
 def dependency_inventory(root, snapshot):
@@ -344,7 +360,19 @@ def validate(root, task, record, report, review_materials, snapshot, *, project_
     if record.get('formalization_inventory') != actual:
         raise ValueError('Paper formalization inventory differs from its built nodes and proofs')
     actual_inventory = actual['items']
-    if effective != 'ordinary' and actual['unresolved']:
+    all_proofs = [r for r in actual_inventory if r['stage'] == 'proof']
+    labels = record.get('proof_statuses')
+    if labels is not None:
+        labels = proof_statuses(snapshot['blueprint'], requested['level'], labels)
+        if labels != record['proof_statuses']:
+            raise ValueError('Built Lean status must cover every displayed proof')
+        if effective == 'proof_route' and any(value != 'verified' for value in labels.values()):
+            raise ValueError('A whole-paper proof-route claim needs every proof marked verified in the build')
+    labels = labels or {}
+    positive_nodes = {row['node_id'] for row in all_proofs
+                      if labels.get(row['proof_id'], 'unverified') != 'unverified'}
+    if actual['unresolved'] and (effective != 'ordinary' or any(
+            row.get('node_id') in positive_nodes for row in actual['unresolved'])):
         raise ValueError('Paper formalization dependency closure is incomplete: ' + str(actual['unresolved']))
     evidence = Evidence(root, review_materials, project_locks)
     resolved = []
@@ -402,21 +430,32 @@ def validate(root, task, record, report, review_materials, snapshot, *, project_
 
     statement_rows = formalization.get('statement_audits', [])
     route_rows = report.get('route_audits', [])
+    statements = [r for r in actual_inventory if r['stage'] == 'statement']
+    verified = [r for r in all_proofs if labels.get(r['proof_id']) == 'verified']
     if effective != 'ordinary':
-        audit_rows(statement_rows, [r for r in actual_inventory if r['stage'] == 'statement'], 'statement')
-        if effective == 'proof_route':
-            audit_rows(route_rows, [r for r in actual_inventory if r['stage'] == 'proof'], 'proof')
-        elif route_rows:
-            raise ValueError('Statement-only delivery must not silently claim a validated proof route')
-    elif statement_rows or route_rows:
+        audit_rows(statement_rows, statements, 'statement')
+    elif positive_nodes:
+        audit_rows(statement_rows, [r for r in statements if r['node_id'] in positive_nodes], 'statement')
+    elif statement_rows:
         raise ValueError('Ordinary paper must not silently claim stronger unvalidated formalization audits')
+    if effective == 'proof_route':
+        audit_rows(route_rows, all_proofs, 'proof')
+    else:
+        if verified or route_rows:
+            if not verified:
+                raise ValueError('Paper proof audits must identify proofs marked verified in the build')
+            audit_rows(route_rows, verified, 'proof')
     evidence.recheck()
+    scopes = {
+        'ordinary': ('Independent paper review and PDF acceptance; no claim that all statements or proofs are Lean-verified'
+                     if not positive_nodes else 'Independent paper review with Lean evidence for the marked statements and proofs'),
+        'statements': ('All built statements correspond to current kernel evidence; displayed proof routes are not certified'
+                       if not verified else 'All built statements correspond to Lean; only the marked proof routes were certified'),
+        'proof_route': ('All built statements and displayed proof routes audited against current kernel evidence; '
+                        'semantic correspondence judged by the independent reviewer'),
+    }
     return {'requested_level': requested['level'], 'manuscript_claim': claim,
-            'effective_level': effective, 'resolved_evidence': resolved,
+            'effective_level': effective, 'resolved_evidence': resolved, 'proof_statuses': labels,
             'evidence_files': [{'path': p, 'raw_sha256': sha} for p, sha in sorted(evidence.bound_files.items())],
             'review_sha256': digest({'formalization': formalization, 'route_audits': route_rows}),
-            'scope': ('Independent paper review and PDF acceptance; no claim that all statements or proofs are Lean-verified'
-                      if effective == 'ordinary' else
-                      'All built statements correspond to current kernel evidence; displayed proof routes are not certified'
-                      if effective == 'statements' else
-                      'All built statements and displayed proof routes audited against current kernel evidence; semantic correspondence judged by the independent reviewer')}
+            'scope': scopes[effective]}

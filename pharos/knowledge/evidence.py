@@ -58,7 +58,7 @@ def _lean_receipt(ctx, detail, offset, limit):
     if 'graph_id' in ctx:
         from .declaration_evidence import read_receipt
         return read_receipt(ctx, detail, offset, limit)
-    return _linked_file(ctx, 'lean_receipt', detail, offset, limit)
+    return _receipt_group(ctx, detail, offset, limit)
 
 
 @dataclass(frozen=True)
@@ -99,7 +99,9 @@ def read_evidence(ctx, catalog, kind, target, detail, offset, limit):
     page_size(offset, limit, 16000)
     if 'group' in ctx:
         try:
-            item = _group_evidence(ctx, definition['provider'], detail, offset, limit, pointer=definition.get('pointer'))
+            reader = EVIDENCE_PROVIDERS[definition['provider']].read
+            extra = {'pointer': definition['pointer']} if 'pointer' in definition else {}
+            item = reader(ctx, detail=detail, offset=offset, limit=limit, **extra)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             item = {'status': 'unavailable', 'reason': '无法确认：' + str(exc), 'detail': detail}
         return {**item, 'kind': kind}
@@ -112,6 +114,56 @@ def read_evidence(ctx, catalog, kind, target, detail, offset, limit):
     if item.get('status') == 'unavailable' and not item['reason'].startswith('无法确认'):
         item['reason'] = '无法确认：' + item['reason']
     return {'kind': kind, 'detail': detail, 'status': 'available', **item}
+
+
+def _receipt_group(ctx, detail, offset, limit):
+    from pharos.integrations import formal
+
+    root, group = ctx['root'], ctx['group']
+    choices = {}
+    for member in group['members']:
+        choices.setdefault(member['receipt_sha256'], []).append(member)
+    result = {'detail': detail, 'status': 'available', 'revision': group['record_revision'],
+              'revision_kind': 'group_record_sha256', 'group_id': group['group_id']}
+    selected = ctx.get('artifact_sha256')
+    if not choices:
+        return {**result, 'status': 'absent'}
+    if detail == 'raw' and selected is None:
+        return {**result, 'status': 'selection_required', 'artifacts': list(choices), 'restart_offset': 0,
+                'reason': '请选择摘要中的 artifact_sha256，从该原件的第 0 个字符开始读取。'}
+    if selected is not None and selected not in choices:
+        raise ValueError('The requested receipt is not part of this exact group')
+
+    files = []
+    for sha in [selected] if selected is not None else choices:
+        members = choices[sha]
+        first = members[0]
+        try:
+            locator, _, receipt, graph = formal.read_snapshot(root, first['graph_id'], locator_hint=first, view=True)
+            names = {node['name']: node for node in graph['nodes']}
+            for member in members:
+                for key in ('receipt_file', 'source', 'source_sha256', 'receipt_sha256', 'graph_id'):
+                    if str(member[key]).replace('\\', '/') != str(locator.get(key)).replace('\\', '/'):
+                        raise ValueError('Group member has a different receipt binding: ' + key)
+                if member['name'] not in names:
+                    raise ValueError('Group member is absent from the actual Lean export')
+            binding = {'path': Path(locator['receipt_file']).as_posix(), 'sha256': sha,
+                       'graph_id': first['graph_id']}
+            if detail == 'raw':
+                page = _file_page(data_path(root, binding['path']), sha, '', 'raw', offset, limit)
+                return {**result, 'representation': 'receipt_text', 'locator': binding, **page}
+            files.append({**binding, 'status': 'available', 'checked_at': receipt.get('checked_at'),
+                          'recorded_status': receipt['status'], 'current_validity': 'not_checked',
+                          'declarations': [{'name': member['name'], 'has_proof': names[member['name']].get('has_proof')}
+                                           for member in members]})
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            if detail == 'raw':
+                raise
+            files.append({'sha256': sha, 'status': 'unavailable', 'reason': str(exc)})
+    if not any(row['status'] == 'available' for row in files):
+        result['status'] = 'unavailable'
+    text = json.dumps({'source_scopes': group['source_scopes'], 'files': files}, ensure_ascii=False, indent=2)
+    return {**result, 'representation': 'receipt_list', 'files': files, **_page(text, offset, limit)}
 
 
 def _group_evidence(ctx, kind, detail, offset, limit, *, pointer=None):
@@ -131,10 +183,9 @@ def _group_evidence(ctx, kind, detail, offset, limit, *, pointer=None):
         corr = group.get('correspondence', {})
         if corr.get('review_file'):
             artifacts.append((corr['review_file'], corr['review_sha256']))
-    elif kind in ('lean_receipt', 'lean_source'):
-        key, sha = ('receipt_file', 'receipt_sha256') if kind == 'lean_receipt' else ('source', 'source_sha256')
+    elif kind == 'lean_source':
         for member in group['members']:
-            artifacts.append((member[key], member[sha]))
+            artifacts.append((member['source'], member['source_sha256']))
     else:
         raise ValueError('Unsupported group evidence kind')
     if not artifacts:
@@ -170,12 +221,16 @@ def _group_evidence(ctx, kind, detail, offset, limit, *, pointer=None):
 
 
 def get_fact_evidence(root, fact_id, evidence, *, detail='summary', offset=0, limit=2000,
-                      schema_version=None, revision=None):
+                      schema_version=None, revision=None, artifact_sha256=None):
     from .catalog import get_catalog
 
     catalog = get_catalog(schema_version)
     checked_id(fact_id, 16, 'fact_id')
     evidence_definition(catalog, evidence, 'fact')
+    if artifact_sha256 is not None:
+        if evidence != 'lean_receipt':
+            raise ValueError('artifact_sha256 is for a receipt within a group')
+        checked_id(artifact_sha256, 64, 'artifact_sha256')
     if offset and (revision is None or schema_version is None):
         raise ValueError('For another fact evidence page, repeat the returned revision and schema_version')
     if revision is not None:
@@ -183,12 +238,12 @@ def get_fact_evidence(root, fact_id, evidence, *, detail='summary', offset=0, li
     root = Path(root).resolve()
     if revision is None and not FactFiles(root).fact_path(fact_id).is_file():
         raise ValueError('Unknown or revoked fact_id: ' + fact_id)
-    ctx = {'root': root, 'fact_id': fact_id, 'revision': revision}
+    ctx = {'root': root, 'fact_id': fact_id, 'revision': revision, 'artifact_sha256': artifact_sha256}
     if evidence != 'written_proof':
         from .groups import list_group_records
         unavailable = []
-        records = list_group_records(root, fact_id, unavailable=unavailable)
-        selected = [r for r in records if revision is None or r['record_revision'] == revision]
+        selected = list_group_records(root, fact_id, unavailable=unavailable, record_revision=revision,
+                                      include_members=evidence != 'lean_receipt')
         if len(selected) != 1:
             return {'schema_version': catalog.version, 'fact_id': fact_id, 'evidence': {
                 'kind': evidence, 'status': 'selection_required' if selected else 'unavailable' if unavailable else 'absent',

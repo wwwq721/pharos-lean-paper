@@ -11,7 +11,7 @@ def check_blueprint_node(root: Path, *, document, node_id: str | None, source: s
                          stage: str = 'statement', proof_id: str | None = None,
                          mode: str = 'proof', timeout: float = 180,
                          deadline: float | None = None, publish_declaration: bool = False,
-                         publisher=None) -> dict[str, Any]:
+                         publisher=None, fact_id: str | None = None) -> dict[str, Any]:
     """Check one candidate against a frozen Blueprint node, without asserting correspondence."""
     from pharos.blueprint import parse_document
     from pharos.integrations import lean_check
@@ -50,16 +50,19 @@ def check_blueprint_node(root: Path, *, document, node_id: str | None, source: s
     result = lean_check.check_declaration(root, source=source, theorem=theorem,
         project=context.get('config', {}).get('lean_project'), deadline=deadline,
         timeout=timeout, mode=mode, paper_only=not publish_declaration,
-        runtime_root=context.get('config', {}).get('runtime_root'))
+        runtime_root=context.get('config', {}).get('runtime_root'),
+        failure_scope={'document': str(document), 'document_revision': document_view['document_revision'],
+                       'node_id': node_id, 'stage': stage, 'proof_id': proof_id, 'fact_id': fact_id})
     result.update(node_id=node_id, stage=stage, proof_id=proof_id)
     if 'declaration' not in result:
         return result
-    current = parse_document(root, document, deadline=deadline)
-    if current['document_revision'] != document_view['document_revision'] or current['problems']:
-        raise ValueError('Blueprint document changed during checking')
-    published = publish_declaration and publisher is not None and publisher(root, result, deadline)
-    if published is False:
-        lean_check.confirm_check_inputs(root, result, deadline)
-    result['document_revision'] = current['document_revision']
-    lean_check.check_deadline(deadline, 'declaration_binding', 'Blueprint check')
+    with lean_check.published_evidence(result):
+        current = parse_document(root, document, deadline=deadline)
+        if current['document_revision'] != document_view['document_revision'] or current['problems']:
+            raise ValueError('Blueprint document changed during checking')
+        published = publish_declaration and publisher is not None and publisher(root, result, deadline)
+        if published is False:
+            lean_check.confirm_check_inputs(root, result, deadline)
+        result['document_revision'] = current['document_revision']
+        lean_check.check_deadline(deadline, 'declaration_binding', 'Blueprint check')
     return result

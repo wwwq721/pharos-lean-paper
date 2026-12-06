@@ -30,6 +30,8 @@ from pharos.core._util import decode_json
 from pharos.maintenance import MaintenanceActive
 from pharos.components import DependencyUnavailable
 
+MAX_TOOL_REQUEST_BYTES = 16 * 1024 * 1024
+
 
 class Service(Protocol):
     def capabilities(self) -> dict: ...
@@ -218,9 +220,13 @@ def create_app(
 
     @app.post("/v2/tools/{name}")
     async def call_tool(name: str, request: Request):
-        # Drain the request before replying so Windows does not reset the
-        # connection with an unread body, hiding the structured 415 response.
-        body = await request.body()
+        # Finish small requests before returning a structured error on Windows,
+        # but count actual bytes before buffering an oversize request.
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(chunk) > MAX_TOOL_REQUEST_BYTES - len(body):
+                return _error(413, 'request_too_large', 'Tool requests may contain at most 16 MiB. Pass saved materials by path.')
+            body.extend(chunk)
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             return _error(415, "unsupported_media_type", "Content-Type must be application/json")
         try:

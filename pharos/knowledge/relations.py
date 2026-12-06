@@ -71,9 +71,11 @@ def _correspondence(root, fact_id, revision):
     raise ValueError('Use the exact schema 3 group and review revision')
 
 
-def _group_edge(root, record):
+def _group_edge(root, record, *, describe_only=False):
     from .groups import group_info
-    info = group_info(root, record)
+    info = ({'coverage': record.get('correspondence', {}).get('coverage', 'unreviewed'),
+             'freshness': 'not_checked', 'correspondence_status': 'not_checked'}
+            if describe_only else group_info(root, record))
     source = {'kind': 'fact', 'fact_id': record['fact_id'], 'fact_content_sha256': record['fact_content_sha256']}
     targets = [{'kind': 'lean', **{k: m[k] for k in ('module', 'name', 'revision', 'graph_id', 'receipt_sha256')}} for m in record['members']]
     return Edge((record['group_id'], record['record_revision']), source, {}, {'group': record, 'info': info, 'targets': targets})
@@ -234,7 +236,7 @@ def list_relations(root, fact_id=None, relation_type='lean_correspondence', *, l
 
 
 def get_relation(root, relation_id, *, labels=None, evidence=None, detail='summary',
-                 offset=0, limit=2000, schema_version=None):
+                 offset=0, limit=2000, schema_version=None, artifact_sha256=None):
     from .catalog import get_catalog
 
     if isinstance(relation_id, str) and relation_id.startswith(('3/blueprint_fact/', '3/blueprint_lean/', '3/blueprint_uses/')):
@@ -258,20 +260,29 @@ def get_relation(root, relation_id, *, labels=None, evidence=None, detail='summa
     catalog.check_selection(subject, labels, None)
     if evidence is not None:
         evidence_definition(catalog, evidence, provider)
+    if artifact_sha256 is not None:
+        if evidence != 'lean_receipt':
+            raise ValueError('artifact_sha256 is for a receipt within a group')
+        checked_id(artifact_sha256, 64, 'artifact_sha256')
     reader = RELATION_PROVIDERS[provider]
     if len(binding) != reader.arity:
         raise ValueError('Invalid versioned locator for ' + relation_type)
     root = Path(root).resolve()
+    condition = catalog.relations[relation_type].get('where')
     try:
-        edge = reader.resolve(root, *binding)
+        if provider == 'lean_correspondence' and evidence == 'lean_receipt' and labels is None and not condition:
+            from .groups import read_group_record
+            record = read_group_record(root, *binding, include_members=False)
+            edge = _group_edge(root, record, describe_only=True)
+        else:
+            edge = reader.resolve(root, *binding)
     except (OSError, KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f'Bound record for {relation_type} is unavailable: {exc}') from exc
     read = _reader(root, provider, edge)
-    condition = catalog.relations[relation_type].get('where')
     if condition and not catalog.matches(subject, condition, read):
         raise ValueError(f'Bound record does not meet the condition for relation {relation_type!r} in schema {version}')
     row = _view(catalog, relation_type, edge, labels, read)
     if evidence is not None:
-        row['evidence'] = read_evidence({'root': root, **edge.context}, catalog, evidence, provider,
+        row['evidence'] = read_evidence({'root': root, 'artifact_sha256': artifact_sha256, **edge.context}, catalog, evidence, provider,
                                         detail, offset, limit)
     return row

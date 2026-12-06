@@ -6,9 +6,9 @@
 
 ## 研究顺序与核验范围
 
-研究者自行选择证明方法，并决定何时推导、查阅 Lean、组织正文和开展形式化。正文按本稿要回答的数学问题及论证的依赖顺序组织。选择写法时，考虑读者贯穿全文需要掌握的对象、记号和前置结论。引入辅助空间、范数或编码时，交代它简化的推导，以及回到目标对象时保留的性质和相应依据。
+研究者自行选择证明方法，并决定何时推导、查阅 Lean、组织正文和开展形式化。正文按本稿的主要问题及推理的依赖顺序组织。撰写或重写论文时，以拟交付的文字版数学推导为依据，根据本稿的问题、读者已经掌握的内容及证明的实际依赖选择正文路线。引入辅助空间、范数或编码前，比较直接写法与辅助写法，说明文字证明实际省去的推导，以及给全文增加的定义、转换和待证结论。沿用题目中的对象能同样清楚、完整地证明时，优先沿用。辅助工具能揭示多步推理的共同原因或实质简化全文论证时，可以采用，并交代回到目标对象时保留的性质及其依据。将辅助路线写入论文任务目标前完成这项比较，定稿时复核实际采用的路线。重写时，已有和新提出的路线按同样标准判断。已有 Lean 证据及补证的工作量用于安排形式化核验，正文的精简程度按读者看到的数学推导判断。
 
-正式提交时，按用户对本稿的要求核对当前陈述、证明和引用。使用已有结果时，核对准确版本、定理陈述、适用条件及在本稿中的实际用法。要求整篇稿件的证明路线与 Lean 对应时，逐项核对正文实际使用的构造、估计和推理所依据的 Lean 证据。等价改写、重排或合并后，仍须指出证据如何支持本稿的推导。采用新的实质推导时，为该推导补齐证据后再通过路线验收。
+正式提交时，按用户对本稿的要求核对当前陈述、证明和引用。使用已有结果时，核对准确版本、定理陈述、适用条件及在本稿中的实际用法。要求整篇稿件的证明路线与 Lean 对应时，逐步核对正文最终采用的每份证明，说明实际使用的构造、估计和推理各自依据的 Lean 证据。等价改写、重排或合并后，仍须指出证据如何支持本稿的推导。采用新的实质推导时，为该推导补齐证据后再通过路线验收。
 
 分别报告书面数学审阅、Lean 内核检查、当前稿件与 Lean 的陈述对应和实际证明路线对应的范围。按[文字证明的核验标注约定](knowledge.md#命题和具体文字证明的核验范围)核对证据，说明对象、量词、范数、测度、常数、严格性和指定构造的实质差异，以及实际证据如何弥合。主根通过、旧 `exact`、作者标志、构建和普通论文验收各按实际范围使用。
 
@@ -34,15 +34,17 @@
 
 用 `blueprint_source_write` 编辑稿件目录内登记的 TeX，已有文件写入时传原字节指纹。新增章节先用 `blueprint_sources_configure` 在 `editable_sources` 声明稿件目录内相应路径，再用 `blueprint_source_write` 创建，随后从正文加入 `\input`。外部共享源可作为输入读取。登记输入和比较指纹的通用用法见[研究文稿操作](../skill.md#研究一个-blueprint-节点)。
 
-`paper_build(task_id, source, output=None, expected_sha256=None)` 的 source 为 Blueprint 文档清单或明确 TeX 入口，由唯一节点适配器归一。正文及显式引用的章节供网页和 PDF 共用；web.tex、print.tex 和宏可以分别处理显示，不能另写数学正文。不会自动发现未引用文件。旧 outline、% pharos-entry、NESTED 指纹、辅助次数和 entries.uses 不再是新版前置。
+`paper_build(task_id, source, output=None, expected_sha256=None, proof_statuses=None)` 的 source 为 Blueprint 文档清单或明确 TeX 入口，由唯一节点适配器归一。正文及显式引用的章节供网页和 PDF 共用。web.tex、print.tex 和宏分别处理显示，并引用同一数学正文。构建使用已登记且实际引用的文件。
 
-构建冻结文档、节点、分阶段关系、全部输入、指南和适配规则、环境及产物指纹。真实 Blueprint/plasTeX 生成 HTML 与依赖图，真实 TeX 引擎生成 PDF。复制输入至隔离目录后构建，结束重核原稿；正式发布只创建新 PDF：Windows 文件句柄在提交期间阻止普通写入和原子换目标，最后以不允许覆盖的原子改名发布完整文件。已有路径一律保留；expected_sha256 只检查冲突，匹配也不授权覆盖。主 AI 或其他调用方自行选择带任务、版本或时间标记的新路径，并把实际 output 链接交给用户，不为常规命名追问。工具不静默改名。构建成功只表示产物生成，不等于数学、内核或交付验收。
+构建冻结文档、节点、分阶段关系、全部输入、指南、适配规则和产物指纹。Blueprint 生成 HTML 并在构建时绘制依赖图，本地打开图页可直接查看和点击节点。TeX 生成 PDF，正文引用和证明框标题跳转到当前 PDF 内的目标。外部资料链接在 PDF 中保留可读的文字。
+
+构建结果的 `output` 是待审 PDF，`web` 是随构建冻结的网页目录。Windows 使用原有文件保护和新路径发布待审 PDF。指定路径有冲突时选择新名字。验收通过后，`paper_accept` 在配置的 `output_root/papers` 中发布一套有版本的网页和一份 PDF。交付时直接使用 `delivery.html` 和 `delivery.pdf` 分别链接网页入口和 PDF。网页、样式、图像及依赖图随同一目录发布。相同构建重复交付时核对现有文件。
 
 普通报告可用 `kind="report"` 任务交付 Markdown。需要 PDF 预览时使用现有 `pharos.orchestration.render.render`。正式 `paper_build` 从同源 Blueprint 清单或 TeX 入口构建。
 
 ## 真实独立审阅
 
-构建返回 build_id 与 review_materials。把用户对本稿的具体要求、原稿、节点、引用、指南和构建结果一并交给真正独立的审阅者。审阅者依据当前正文和明确引用检查每份书面证明，发现跳步时在 `issues` 写明正文位置及读者还需补出的推论。稿件要求或声称形式化时，按本稿范围另行判定与 Lean 的对应。审阅任务冻结全部材料，交回实际结果与匹配宿主回执。paper_accept 核对当前原稿、文档版本、政策与实际 PDF。材料变化后重新构建和审阅，旧 pass 仅解释原绑定材料。
+构建返回 `build_id` 与 `review_materials`。把用户对本稿的具体要求、原稿、节点、引用、指南和构建结果一并交给真正独立的审阅者。审阅者依据当前正文和明确引用检查每份书面证明，发现跳步时在 `issues` 写明正文位置及读者还需补出的推论。稿件要求或声称形式化时，按本稿范围另行判定与 Lean 的对应。审阅任务冻结全部材料。提交任务结果时，把结构化审阅对象放在 `task_result` 的 `result.paper_review`，附实际宿主运行来源。`paper_accept` 核对当前原稿、文档版本、政策与实际 PDF。材料变化后重新构建和审阅，旧记录仍适用于原先冻结的材料。
 
 引用知识库成果时，用 `{fact_id, revision}` 将实际采用的数学版本加入任务材料和独立审阅材料。从稿件节点绑定事实时也传入该版本。登记候选绑定之后，审阅者仍须核对原件和该结果在正文中的实际用法。
 
@@ -50,6 +52,7 @@ paper_review.schema_version=3，绑定 build_id、policy_sha256、source_fingerp
 
 - verdict: pass、issues: [] 和说明实际检查范围的非空 summary。
 - checks: {mathematics: true, structure: true, references: true}。
+- 主要数学审阅的 `written_proof_route` 含 `passed: true` 和非空 `summary`。简要说明当前定稿采用的主要文字证明路线和取舍。稿件引入辅助空间、范数、编码，或已有实质不同的可行路线时，核对两条文字路线各自所需的推导、定义和转换，说明定稿为何采用这一条。没有已知的实质替代路线时，简述按当前原文核过的范围。发现正文有可以避免的绕行时，在 `issues` 中指出具体位置、可行改法和理由，返修后重审。此项属于数学审阅，单独的 PDF 审阅只负责成品检查。
 - nodes：以准确 node_id 为键，每项含 passed: true 和非空 scope，核对陈述、证明目标、阶段依赖及引用，不填旧次数锚点。逐节点核对对象所属范围、定义关系、量词、索引、运算及必要推理依据，准确区分定义与待证性质；scope 记录实际查过的内容。
 - 实际 PDF 检查额外给出 checks.pdf: true 与 checked_pages: [1, ..., 实际页数]，每页恰好一次。
 
@@ -59,11 +62,13 @@ paper_review.schema_version=3，绑定 build_id、policy_sha256、source_fingerp
 
 `task_create(kind="paper", paper_requirements={"level":"ordinary"|"statements"|"proof_route"})` 保存用户要求。新建任务时带入用户已对本稿约定的要求，省略该字段时程序取 `ordinary`。该参数专用于论文任务。要求参加任务输入指纹，`task_continue` 保留已记录的级别，构建冻结任务输入指纹与要求并供验收核对。`ordinary` 允许未证节点和没有 Lean 候选的稿件。`statements` 要求全部实际节点的陈述与 Lean 对应，定理须有有效 Lean 证明，定义按相关声明检查。`proof_route` 另要求全部展示证明（包括非主证明）的实际证明路线与 Lean 对应，并核本稿引用与实际应用。
 
-同一次真实独立 `paper_review` 必填 `formalization.manuscript_claim={level,scope,sources}`：审阅者报告稿件实际作出的最强声明；`scope` 非空，`sources` 列实际构建文本中的准确原字节范围。普通稿也要说明没有发现更强声明。程序取任务要求与稿件声明中较强级别。独立审阅者负责判断自然语言声明是否低报、与 Lean 的数学对应是否准确、正文推理是否完整。
+同一次真实独立 `paper_review` 必填 `formalization.manuscript_claim={level,scope,sources}`。审阅者报告稿件实际作出的最强整稿声明，给出非空 `scope` 和所引原文的准确字节范围 `sources`。程序取任务要求与整稿声明中较强的级别。单份证明的标注按下面的证据范围审核。独立审阅者判断整稿声明、单份标注及正文推理是否准确。
+
+各级论文逐份在证明框开头显示本证明的 Lean 核验状态，同一命题的不同证明各有自己的状态。作者可在构建时按本版 `proof_id` 提供 `proof_statuses`。用 `verified` 声明本份实际证明已有 Lean 核验，用 `statement_only` 声明命题有 Lean 证明而本份证明仍未核验，用 `unverified` 记录本份证明未取得 Lean 核验。普通稿、陈述级和整稿路线级的默认值依次为 `unverified`、`statement_only` 和 `verified`。网页和 PDF 共用该映射。正式交付前由独立审阅核实正面标注所依据的证据。
 
 源范围统一为 `{path,start,end,content_sha256}`（UTF-8 原字节、半开区间）。构建记录的 `formalization_inventory.items` 给出准确 `node_id/stage/proof_id/source/uses/dependencies/lean_candidates`；`dependencies` 绑定每个引用标签和准确目标节点。强级别必须取得准确被引用的外稿结果陈述与本稿应用证据；引用已有结果不要求重新审外稿全部证明。外稿正文实际纳入本稿时照常审全部显示内容。当前不能取得必要的历史外稿语义时明确拒绝强级验收，旧对应记录仍保留原义，不用旧 `exact` 顶替本次路线审查。
 
-`formalization.statement_audits` 在两个强级别下恰好覆盖 inventory 中全部 statement。`route_audits` 只在 `proof_route` 下恰好覆盖全部 proof。每项复制准确 `node_id/stage`、证明项的 `proof_id`、`source/uses/dependencies`，并给出：
+`formalization.statement_audits` 在两个强级别下覆盖全部陈述，普通稿覆盖有正面 Lean 标注的命题。`route_audits` 覆盖标为 `verified` 的证明。整稿路线级要求全文展示的每份证明都有这项核验。每项复制准确 `node_id/stage`、证明项的 `proof_id` 以及 `source/uses/dependencies`，并给出：
 
 - `members`：选择真实证据的列表。按 `{graph_id,name}` 读取知识库已有声明，或按 `{group_id,record_revision}` 从真实旧组取得组件证据。为本稿调用 `blueprint_check(...)` 时，Lean 默认保存文稿专用回执并返回定位。用 `{graph_id,name,receipt_file,receipt_sha256,source,source_sha256}` 引用原回执和准确 Lean 源，其中 `name` 是所选声明。需要正式入库的成果另走知识库入口。服务重核实际声明版本、回执指纹和当前状态。没有作者 `\lean` 标记不单独导致拒绝；已登记标记须全部有准确选中对应；额外关键步骤声明只可来自同图该候选的实际依赖闭包。联合根图和回执按次读取复用。
 - `contribution`、`comparison`、`differences`：说明证据的实际贡献和语义比较。statement 比较至少明确 `objects/quantifiers`；整体 proof 比较明确 `objects/quantifiers/norms/measures/constants/strictness/witnesses` 七类，确实不涉及时说明原因。`differences` 显式列空或列 `{description,resolution,status:"resolved",declarations:[实际已选声明名],compiled_source_locators:[...]}`，解决须绑定实际已核依据；“可以推导”不是新包装已核的证据。程序只查范围、结构和真实证据，语义是否充分由本次独立审阅判断。
@@ -71,7 +76,7 @@ paper_review.schema_version=3，绑定 build_id、policy_sha256、source_fingerp
 
 独审任务材料对选用的原始回执、根 Lean 源、实际声明所属 Lean 源和旧组原记录使用 `{path,binding_kind:"raw_sha256",raw_sha256}` 冻结，可用 `file_read/fact_get` 按需读取，不内联巨大回执。服务复用同图读取，核实际名称解析、当前回执、具体成员证明资格及根依赖闭包，外部依赖壳、Prop 定义和未核包装不冒充定理证明。局部步骤必须在真实 `owned_build` 已成功编译、整文件 SHA 相符的声明源中，结束重核所选原件。普通库引用可在 `library_references` 写 `{reference,statement,hypotheses,applicability}` 说明成熟结果的准确应用；这些文字和编译源范围只补充已有实际声明证据，不能单独证明新的关键构造或中间估计，也不要求每条常规 Mathlib 引理另核一个根。
 
-验收记录保存有效级别、实际解出的证据版本和回执、审阅指纹与准确范围。只有当前稿件通过 `proof_route` 整篇验收，才可标注该版展示的证明已完整形式化。普通稿、陈述级验收或旧 proof-stage `exact` 各按其实际覆盖使用。同一结论采用指定测度、圆周或方形见证、具体常数时，须核对本稿证据对这些实际步骤的覆盖。
+验收记录保存有效级别、逐份证明状态、证据版本和回执。标注整篇展示的证明均已形式化时，须通过当前稿件的 `proof_route` 整篇验收。每份证明的标注按其证据实际覆盖的步骤使用。同一结论采用指定测度、圆周或方形见证及具体常数时，须核对本稿实际使用的步骤。PDF 验收还读取成品中的链接，检查跳转目标是否在该 PDF 内实际存在。
 
 ## 旧稿转换
 

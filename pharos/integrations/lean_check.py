@@ -4,12 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import time
 from uuid import uuid4
 
 from pharos.core._util import data_path
-from pharos.integrations import lean, lean_evidence
+from pharos.integrations import lean, lean_diagnostics, lean_evidence
+from pharos.request import CURRENT
 
 
 class LeanCheckTimeout(TimeoutError):
@@ -21,6 +23,36 @@ class LeanCheckTimeout(TimeoutError):
 def check_deadline(deadline, stage, operation='Lean check'):
     if time.monotonic() >= deadline:
         raise LeanCheckTimeout(stage, f'{operation} timed out during {stage.replace("_", " ")}')
+
+
+@contextmanager
+def published_evidence(result):
+    """Carry an already confirmed original through a later API timeout."""
+    try:
+        yield
+    except TimeoutError as exc:
+        if result.get('receipt_file') and result.get('receipt_sha256'):
+            exc.committed_receipt = {name: result[name] for name in ('receipt_file', 'receipt_sha256')}
+        raise
+
+
+def timeout_response(root, exc, *, default_stage, source, theorem, mode, paper_only, scope=None):
+    stage = getattr(exc, 'stage', default_stage)
+    detail = {'code': 'timeout', 'stage': stage, 'message': str(exc)}
+    result = {'status': 'timeout', 'linked': False, 'error': detail}
+    if getattr(exc, 'committed_receipt', None):
+        result['committed_receipt'] = exc.committed_receipt
+    else:
+        result.update(_diagnose(root, {'error': str(exc), 'error_detail': detail}, 'timeout',
+                               source, theorem, mode, paper_only, scope, time.monotonic()))
+    return result
+
+
+def _diagnose(root, receipt, status, source, theorem, mode, paper_only, scope, deadline):
+    context = CURRENT.get() or {}
+    return lean_diagnostics.record(root, receipt, status, source=source, theorem=theorem,
+                                   mode=mode, paper_only=paper_only, caller=context.get('caller', ''),
+                                   scope=scope, deadline=deadline)
 
 
 def resolve_deadline(timeout, deadline=None):
@@ -55,7 +87,7 @@ def _public_receipt(receipt):
 def check_declaration(root: Path, *, source: str, theorem: str, project=None,
                       mode: str = 'proof', timeout: float = 180,
                       deadline: float | None = None, paper_only: bool = False,
-                      runtime_root: str | Path | None = None) -> dict:
+                      runtime_root: str | Path | None = None, failure_scope: dict | None = None) -> dict:
     """Execute using the existing Lake project and validate the unchanged full receipt."""
     deadline = resolve_deadline(timeout, deadline)
     if mode not in {'declaration', 'statement', 'proof'}:
@@ -76,15 +108,22 @@ def check_declaration(root: Path, *, source: str, theorem: str, project=None,
     receipt = lean.check_file(path, project, theorem=theorem, timeout=timeout,
                               deadline=deadline, result_file=receipt_path,
                               capture_declaration=True, capture_dependencies=True,
-                              mode=mode, read_only_project=paper_only, runtime_root=runtime_root)
-    result = {'status': receipt['status'], 'receipt': _public_receipt(receipt), 'linked': False}
+                              mode=mode, read_only_project=paper_only, runtime_root=runtime_root,
+                              compact_failures=True)
+    result = {'status': receipt['status'], 'linked': False}
     if receipt.get('status') not in {'checked', 'formalized', 'verified'}:
         detail = receipt.get('error_detail') or {}
         if detail.get('code') == 'timeout' or 'timed out' in str(receipt.get('error', '')).lower():
-            interrupted = (receipt.get('timings') or {}).get('interrupted_stage') or {}
             result['status'] = 'timeout'
+        diagnostic = _diagnose(root, receipt, result['status'], path.relative_to(root).as_posix(),
+                               theorem, mode, paper_only, failure_scope, deadline)
+        result.update(diagnostic)
+        result['receipt'] = (lean_diagnostics.compact_receipt(receipt) if 'diagnostic' in diagnostic
+                             else _public_receipt(receipt))
+        if result['status'] == 'timeout':
+            interrupted = (receipt.get('timings') or {}).get('interrupted_stage') or {}
             result['error'] = {'code': 'timeout', 'stage': detail.get('stage') or interrupted.get('stage', 'lean_execution'),
-                               'message': receipt.get('error')}
+                               'message': result['receipt'].get('error')}
         return result
     if not receipt_path.is_file():
         raise ValueError('Lean did not save its original receipt')
@@ -115,22 +154,23 @@ def check_declaration(root: Path, *, source: str, theorem: str, project=None,
     # check_file has already validated the full dependency inventory.
     receipt_sha = hashlib.sha256(receipt_bytes).hexdigest()
     lean_evidence.require_publication(receipt, receipt_path=receipt_path, receipt_sha256=receipt_sha)
-    check_deadline(deadline, 'receipt_validation')
-    dependencies = receipt.get('dependencies') or {}
-    if dependencies.get('root') != theorem or dependencies.get('complete') is not True:
-        raise ValueError('Lean dependency export is incomplete or has a different root')
-    found = [node for node in dependencies.get('nodes', []) if node.get('name') == theorem]
-    if len(found) != 1:
-        raise ValueError('Lean receipt does not resolve exactly one requested declaration')
-    if receipt.get('root_declaration') != found[0]:
-        raise ValueError('Lean root and dependency export disagree')
     locator = {'source': str(path.relative_to(root)), 'source_sha256': receipt['source_sha256'],
                'receipt_file': str(receipt_path.relative_to(root)), 'receipt_sha256': receipt_sha,
                'graph_id': lean_evidence.graph_id(receipt_sha)}
-    module, revision = lean_evidence.declaration_identity(locator, receipt, found[0])
-    result.update(locator, declaration={'module': module, 'name': theorem, 'revision': revision,
-                                        'kind': found[0].get('kind'), 'proof_status': receipt.get('proof_status')})
-    check_deadline(deadline, 'declaration_binding')
+    with published_evidence(locator):
+        check_deadline(deadline, 'receipt_validation')
+        dependencies = receipt.get('dependencies') or {}
+        if dependencies.get('root') != theorem or dependencies.get('complete') is not True:
+            raise ValueError('Lean dependency export is incomplete or has a different root')
+        found = [node for node in dependencies.get('nodes', []) if node.get('name') == theorem]
+        if len(found) != 1:
+            raise ValueError('Lean receipt does not resolve exactly one requested declaration')
+        if receipt.get('root_declaration') != found[0]:
+            raise ValueError('Lean root and dependency export disagree')
+        module, revision = lean_evidence.declaration_identity(locator, receipt, found[0])
+        result.update(locator, declaration={'module': module, 'name': theorem, 'revision': revision,
+                                            'kind': found[0].get('kind'), 'proof_status': receipt.get('proof_status')})
+        check_deadline(deadline, 'declaration_binding')
     return result
 
 

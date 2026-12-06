@@ -3,6 +3,7 @@ import copy,json,shutil,sys
 from pathlib import Path
 import pytest
 from pypdf import PdfWriter
+from pypdf.annotations import Link
 from pharos.service import ResearchService
 from pharos.orchestration import paper
 from pharos.orchestration.paper_structure import ASSETS
@@ -47,6 +48,7 @@ def packet(built):
         formalization={'manuscript_claim':{'level':'ordinary','scope':'Software fixture makes no stronger formalization claim.',
             'sources':[{k:source[k] for k in ('path','start','end','content_sha256')}]},'statement_audits':[]},route_audits=[],
         checks={k:True for k in ('mathematics','structure','references','pdf')},checked_pages=[1,2],
+        written_proof_route={'passed': True, 'summary': 'Software fixture covers the displayed written proof.'},
         nodes={n['node_id']:{'passed':True,'scope':'software stub'} for n in build['structure']['nodes']})
     return report
 
@@ -116,8 +118,153 @@ def accept(built,review_id):
 
 
 def test_version_bound_software_stub_exercises_new_gate(built):
-    result=accept(built,reviewer(built))
+    review=reviewer(built)
+    result=accept(built,review)
     assert result['status']=='accepted' and result['pages']==2 and result['schema_version']==4
+    app, _, build, record = built
+    html, pdf = (Path(result['delivery'][kind]) for kind in ('html', 'pdf'))
+    assert html.is_relative_to(app.root / 'output/papers') and html.name == 'index.html'
+    assert (html.parent / 'dep_graph_document.html').is_file()
+    assert pdf.read_bytes() == (app.root / record['pdf']).read_bytes()
+    assert html.read_bytes() == (app.root / build['web'] / 'index.html').read_bytes()
+    assert accept(built, review) == result
+
+
+def test_separate_pdf_review_does_not_need_a_written_proof_route(built):
+    app, task, build, _ = built
+    math_review = reviewer(built, run_id='software-math-review')
+    pdf_review = reviewer(built, lambda report: report.pop('written_proof_route'),
+                          run_id='software-pdf-review')
+    result = call(app, 'paper_accept', {
+        'task_id': task['task_id'], 'build_id': build['build_id'],
+        'review_task_id': math_review, 'pdf_review_task_id': pdf_review,
+    })
+    assert result['status'] == 'accepted' and result['pdf_review_task_id'] == pdf_review
+
+
+def test_rebuild_at_a_new_path_after_pdf_was_published_before_its_record(built, monkeypatch):
+    from pharos.orchestration import paper_delivery
+
+    app, task, _, _ = built
+    target = app.root / 'interrupted-build.pdf'
+    builds = app.root / 'tasks' / task['task_id'] / 'paper/builds'
+    previous = set(builds.glob('*.json'))
+    write = paper_delivery.atomic_text
+
+    def fail_after_publication(path, text):
+        if path.parent == builds:
+            assert target.is_file()
+            raise OSError('interrupted before build record')
+        return write(path, text)
+
+    args = {'task_id': task['task_id'], 'source': 'src/content.tex', 'output': target.name}
+    with monkeypatch.context() as patch:
+        patch.setattr(paper_delivery, 'atomic_text', fail_after_publication)
+        with pytest.raises(OSError, match='interrupted before build record'):
+            call(app, 'paper_build', args)
+    first = target.read_bytes()
+    assert set(builds.glob('*.json')) == previous
+    recovered = call(app, 'paper_build', {**args, 'output': 'recovered-build.pdf'})
+    assert (app.root / recovered['build_record']).is_file()
+    assert Path(recovered['output']).is_file() and target.read_bytes() == first
+
+
+def test_retry_delivery_when_acceptance_was_already_recorded(built, monkeypatch):
+    from pharos.orchestration import paper_delivery, paper_publication
+
+    app, task, _, _ = built
+    fresh = call(app, 'paper_build', {'task_id': task['task_id'], 'source': 'src/content.tex',
+                                     'output': 'interrupted-delivery.pdf'})
+    record = json.loads((app.root / fresh['build_record']).read_bytes())
+    current = (app, task, fresh, record)
+    review_id = reviewer(current, run_id='interrupted-delivery-review')
+    acceptances = app.root / 'tasks' / task['task_id'] / 'paper/acceptances'
+    previous = set(acceptances.glob('*.json'))
+
+    def fail_before_copy(*args, **kwargs):
+        assert len(set(acceptances.glob('*.json')) - previous) == 1
+        raise OSError('interrupted before delivery copy')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(paper_publication, 'deliver_paper', fail_before_copy)
+        with pytest.raises(OSError, match='interrupted before delivery copy'):
+            accept(current, review_id)
+    [accepted_path] = set(acceptances.glob('*.json')) - previous
+    request = {'task_id': task['task_id'], 'acceptance_id': accepted_path.stem}
+    query = {'task_id': task['task_id'], 'paper_acceptance_id': accepted_path.stem}
+    before = call(app, 'task_get', query)['paper']
+    assert before['execution_status'] == 'pending' and before['acceptance']['status'] == 'accepted'
+    assert before['delivery']['status'] == 'missing'
+    source = app.root / 'src/content.tex'
+    original = source.read_bytes()
+    try:
+        source.write_bytes(original + b'\n% a newer draft\n')
+        newer = call(app, 'paper_build', {'task_id': task['task_id'], 'source': 'src/content.tex',
+                                         'output': 'after-interruption.pdf'})
+        with monkeypatch.context() as patch:
+            patch.setattr(paper_delivery, 'policy', lambda: ({}, 'new-policy'))
+            patch.setattr(paper_delivery, '_report', lambda *_: pytest.fail('reran paper review'))
+            recovered = call(app, 'paper_deliver', request)
+            status = call(app, 'task_get', query)['paper']
+            assert status['latest_build_id'] == newer['build_id'] and not status['latest_build_accepted']
+            assert status['active_source_files'] == 'changed' and not status['acceptance']['current_policy']
+            assert status['delivery']['status'] == 'delivered'
+            assert recovered['acceptance_id'] == accepted_path.stem and recovered['pdf_sha256'] == record['pdf_sha256']
+            delivered = Path(recovered['delivery']['pdf'])
+            assert delivered.read_bytes() == (app.root / record['pdf']).read_bytes()
+            assert call(app, 'paper_deliver', request) == recovered
+            delivered.write_bytes(b'an existing conflicting file')
+            assert call(app, 'task_get', query)['paper']['delivery']['status'] == 'conflict'
+            with pytest.raises(ValueError, match='conflict'):
+                call(app, 'paper_deliver', request)
+            assert delivered.read_bytes() == b'an existing conflicting file'
+    finally:
+        source.write_bytes(original)
+
+
+def test_paper_status_distinguishes_missing_records_from_unreadable_records(built, monkeypatch):
+    app, _, _, _ = built
+    task = call(app, 'task_create', {'goal': 'Check an unreadable acceptance directory', 'kind': 'paper'})
+    arguments = {'task_id': task['task_id']}
+    assert call(app, 'task_get', arguments)['paper']['acceptance']['status'] == 'not_accepted'
+    own_acceptances = app.root / 'tasks' / task['task_id'] / 'paper/acceptances'
+    own_acceptances.mkdir(parents=True)
+    iterdir = Path.iterdir
+
+    def unreadable(path):
+        if path == own_acceptances:
+            raise PermissionError('denied acceptance directory')
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, 'iterdir', unreadable)
+    status = call(app, 'task_get', arguments)['paper']
+    assert status['acceptance']['status'] == status['delivery']['status'] == 'unavailable'
+
+
+def test_pdf_links_must_resolve_within_the_document():
+    from io import BytesIO
+    from pypdf import PdfReader
+    from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+    from pharos.orchestration.paper_publication import verify_pdf_links
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=420, height=595)
+    writer.add_blank_page(width=420, height=595)
+    writer.add_annotation(0, Link(rect=(20, 20, 60, 40), target_page_index=1))
+
+    def reader():
+        with BytesIO() as output:
+            writer.write(output)
+            return PdfReader(BytesIO(output.getvalue()))
+
+    verify_pdf_links(reader())
+    writer.add_annotation(0, Link(rect=(20, 40, 60, 60), url='https://example.com'))
+    with pytest.raises(ValueError, match='outside the current PDF'):
+        verify_pdf_links(reader())
+    writer.pages[0]['/Annots'][-1].get_object()[NameObject('/A')] = DictionaryObject({
+        NameObject('/S'): NameObject('/GoTo'), NameObject('/D'): TextStringObject('missing')})
+    with pytest.raises(ValueError, match='missing internal link target: missing'):
+        verify_pdf_links(reader())
 
 
 def test_strong_acceptance_uses_existing_lean_lock_until_commit(built,monkeypatch):
@@ -157,6 +304,9 @@ def test_strong_acceptance_uses_existing_lean_lock_until_commit(built,monkeypatc
 
 @pytest.mark.parametrize('edit,expected',[
     (lambda r:r['checks'].update(references=False),'references'),
+    (lambda r: r.pop('written_proof_route'), 'written proof route'),
+    (lambda r: r['written_proof_route'].update(passed=False), 'written proof route'),
+    (lambda r: r['written_proof_route'].update(summary='  '), 'written proof route'),
     (lambda r:r.update(checked_pages=[1]),'every actual page'),
     (lambda r:r.update(checked_pages=[1,1,2]),'every actual page'),
     (lambda r:r.update(issues=['unresolved claim']),'unresolved'),

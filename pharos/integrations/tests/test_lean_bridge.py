@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from types import SimpleNamespace
 from pathlib import Path
@@ -69,6 +70,93 @@ def actual_paper_project(tmp_path):
     (project / 'Demo/inputs').mkdir()
     (project / 'Demo/inputs/warm contents.txt').write_bytes(b'compiled')
     return project, binary
+
+
+def test_real_research_and_paper_failures_keep_only_new_evidence(tmp_path, actual_paper_project, monkeypatch):
+    from pharos.integrations import lean_check, lean_diagnostics
+
+    project, binary = actual_paper_project
+    monkeypatch.setenv('PHAROS_LEAN_TOOLCHAIN_BIN', str(binary))
+    target = project / 'Demo/Broken.lean'
+    original = 'module\nimport Demo.Leaf\npublic theorem broken : True := by exact 0\n'
+    target.write_text(original, encoding='utf-8')
+    options = {'source': 'project/Demo/Broken.lean', 'theorem': 'broken', 'project': project}
+    first = lean_check.check_declaration(tmp_path, **options)
+    assert first['status'] == 'error' and 'diagnostic' not in first, first['receipt'].get('error')
+    partial = Path(first['receipt']['result'])
+    assert partial.is_file()
+    original_receipt = json.loads(partial.read_bytes())
+    assert [row['module'] for row in lean_bridge._certified_modules(original_receipt)] == ['Demo.Leaf']
+    assert Path(original_receipt['source_snapshot']['path']).read_bytes() == target.read_bytes()
+
+    for paper in (False, True):
+        if paper:
+            for pointer in (tmp_path / 'formal/receipts/.pharos-owned/loads').glob('*.json'):
+                pointer.unlink()
+        target.write_text(original, encoding='utf-8')
+        kwargs = {**options, 'paper_only': paper, 'runtime_root': tmp_path / 'runtime'}
+        a = lean_check.check_declaration(tmp_path, **kwargs)
+        b = lean_check.check_declaration(tmp_path, **kwargs)
+        assert a['status'] == b['status'] == 'error', (a, b)
+        assert a['receipt']['result'] is None and b['receipt']['result'] is None, (a, b)
+        assert a['diagnostic']['id'] == b['diagnostic']['id'] and b['diagnostic']['count'] == 2, (a, b)
+        target.write_text(original.replace('exact 0', 'exact 1'), encoding='utf-8')
+        edited = lean_check.check_declaration(tmp_path, **kwargs)
+        assert edited['status'] == 'error' and edited['receipt']['result'] is None, edited
+        assert edited['diagnostic']['id'] != a['diagnostic']['id']
+        assert not list((tmp_path / 'formal').glob('*/sources/' + hashlib.sha256(target.read_bytes()).hexdigest() + '.lean'))
+    assert list((tmp_path / 'formal').glob('*/*.json')) == [partial]
+    assert not list((tmp_path / 'runtime').glob('lean-checks/paper-*'))
+    assert len(json.loads((tmp_path / lean_diagnostics.LOCATION).read_bytes())['entries']) == 4
+
+
+def test_diagnostics_concurrent_updates_scope_and_unknown_environment(tmp_path, monkeypatch):
+    from pharos.integrations import lean_diagnostics as notes
+
+    proof = {'error': 'same error', 'source_sha256': 'fixed', 'target_input_fingerprint': 'exact'}
+    task_id = 'a' * 24
+    task = tmp_path / 'tasks' / task_id / 'task.json'
+    task.parent.mkdir(parents=True)
+    task.write_text('{}', encoding='utf-8')
+
+    def record(receipt=proof, *, phase='compile', caller=task_id):
+        result = notes.record(tmp_path, {**receipt, 'error_detail': {'stage': phase}}, 'error',
+                            source='Proof.lean', theorem='x', mode='proof', paper_only=False,
+                            caller=caller)
+        assert 'diagnostic' in result, result
+        return result['diagnostic']
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        repeated = list(pool.map(lambda i: record(), range(15)))
+    assert len({row['id'] for row in repeated}) == 1
+    assert sorted(row['count'] for row in repeated) == list(range(1, 16))
+    different = record(phase='publication')
+    assert different['id'] != repeated[0]['id']
+    unknown = {'error': 'same error'}
+    assert record(unknown, caller='')['id'] != record(unknown, caller='')['id']
+    assert len(notes.task_diagnostics(tmp_path, task_id)) == 2
+    monkeypatch.setattr(notes, '_MAX_ENTRIES', 2)
+    record(unknown, caller='')
+    entries = json.loads((tmp_path / notes.LOCATION).read_bytes())['entries']
+    assert len(entries) == 2 and all(row['task_id'] is None for row in entries)
+
+
+def test_diagnostic_normalizes_only_generated_paths_and_keeps_errors(tmp_path):
+    from pharos.integrations import lean_diagnostics as notes
+
+    def record(name, original='Source.lean'):
+        generated = tmp_path / name
+        output = 'notice: ' + 'x' * 1700 + f'\n{generated}:1:1: error: actual failure in {original}'
+        receipt = {'source_sha256': 'fixed', 'target_input_fingerprint': 'exact',
+                   'stdout': output, 'diagnostic_transient_paths': {'check_source': str(generated)}}
+        assert 'actual failure' in notes.compact_receipt(receipt)['stdout']
+        return notes.record(tmp_path, receipt, 'error', source='Source.lean', theorem='x',
+                            mode='proof', paper_only=False)['diagnostic']
+
+    first = record('.pharos-check-one.lean')
+    same = record('.pharos-check-two.lean')
+    different = record('.pharos-check-three.lean', 'Different.lean')
+    assert same == {**first, 'count': 2} and different['id'] != first['id']
 
 
 def test_real_paper_check_leaves_guarded_project_unwritten(tmp_path, actual_paper_project, monkeypatch):

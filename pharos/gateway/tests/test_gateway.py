@@ -30,7 +30,9 @@ def test_roles_and_tool_contract_have_one_reading_interface():
     assert 'fact_submit' not in tools_for('main')
     assert 'fact_revoke' in tools_for('main')
     assert 'fact_submit' in tools_for('worker')
-    assert tools_for('unknown') == tools_for('verifier') == ['search_arxiv_theorems']
+    assert tools_for('unknown') == ['search_arxiv_theorems']
+    assert tools_for('verifier') == tools_for('reader')
+    assert 'fact_evidence' in tools_for('verifier') and 'fact_submit' not in tools_for('verifier')
     assert not {'formal_search', 'formal_get'} & set(server._TOOLS)
     for name, function in server._TOOLS.items():
         assert 'project' not in inspect.signature(function).parameters

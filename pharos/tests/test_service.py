@@ -132,6 +132,29 @@ def test_task_idempotency_and_file_conflict(service):
         call(service, 'file_write', {'path': 'notes/example.md', 'text': 'third', 'expected_sha256': saved['sha256']})
 
 
+def test_file_read_discovers_and_verifies_large_originals(service, monkeypatch):
+    import hashlib
+    from pharos import service as module
+
+    monkeypatch.setattr(module, 'INLINE_FILE_BYTES', 24)
+    path = service.root / 'research.txt'
+    data = ('中文📄\r\n' * 8).encode()
+    path.parent.mkdir()
+    path.write_bytes(data)
+    sha = hashlib.sha256(data).hexdigest()
+    metadata = call(service, 'file_read', {'path': path.name})
+    assert metadata == {'path': path.name, 'status': 'page_required', 'size_bytes': len(data), 'raw_sha256': sha}
+    assert call(service, 'file_read', {'path': path.name, 'limit': 4, 'expected_sha256': sha})['text'] == '中文📄\r'
+    verified = call(service, 'file_read', {'path': path.name, 'verify_only': True, 'expected_sha256': sha})
+    assert verified == {**metadata, 'status': 'verified'}
+    path.write_bytes(b'small\r\n')
+    current = call(service, 'file_read', {'path': path.name})
+    assert current['text'] == 'small\n' and current['sha256'] != current['raw_sha256']
+    call(service, 'file_write', {'path': path.name, 'text': 'update', 'expected_sha256': current['sha256']})
+    with pytest.raises(ValueError, match='Evidence bytes differ'):
+        call(service, 'file_read', {'path': path.name, 'verify_only': True, 'expected_sha256': sha})
+
+
 def test_parallel_callers_share_store_without_context_leaks(service):
     def worker(index):
         author = 'alpha' if index % 2 else 'beta'

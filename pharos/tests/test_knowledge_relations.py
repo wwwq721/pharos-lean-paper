@@ -78,15 +78,27 @@ def test_tampered_or_wrongly_bound_review_is_unavailable(tmp_path, monkeypatch):
 def test_frozen_source_and_receipt_are_separately_pageable(tmp_path, monkeypatch):
     fid, record = group_fixture(tmp_path, monkeypatch)
     revision = reviewed(tmp_path, record, True)
-    for kind, field in [('lean_source', 'source'), ('lean_receipt', 'receipt_file')]:
-        first = get_fact_evidence(tmp_path, fid, kind, detail='raw', limit=20)
-        page = get_fact_evidence(tmp_path, fid, kind, detail='raw', revision=revision, schema_version='3', limit=16000)
-        bundle = json.loads(page['evidence']['text'])
-        assert len(bundle['files']) == 2 and first['revision'] == revision
-        assert {x['path'] for x in bundle['files']} == {m[field] for m in record['members']}
-        assert all(x['text'] == (tmp_path / x['path']).read_bytes().decode('utf-8') for x in bundle['files'])
-        with pytest.raises(ValueError, match='repeat'):
-            get_fact_evidence(tmp_path, fid, kind, detail='raw', offset=20)
+    source = get_fact_evidence(tmp_path, fid, 'lean_source', detail='raw', revision=revision, limit=16000)
+    bundle = json.loads(source['evidence']['text'])
+    assert {x['path'] for x in bundle['files']} == {m['source'] for m in record['members']}
+    assert all(x['text'] == (tmp_path / x['path']).read_bytes().decode('utf-8') for x in bundle['files'])
+
+    summary = get_fact_evidence(tmp_path, fid, 'lean_receipt', revision=revision)['evidence']
+    options = {'revision': revision, 'schema_version': '3', 'detail': 'raw'}
+    selection = get_fact_evidence(tmp_path, fid, 'lean_receipt', offset=20, **options)['evidence']
+    assert selection['status'] == 'selection_required' and selection['restart_offset'] == 0
+    assert {x['path'] for x in summary['files']} == {m['receipt_file'] for m in record['members']}
+    for row in summary['files']:
+        original = (tmp_path / row['path']).read_bytes().decode('utf-8')
+        opts = {**options, 'artifact_sha256': row['sha256']}
+        first = get_fact_evidence(tmp_path, fid, 'lean_receipt', limit=20, **opts)['evidence']
+        rest = get_fact_evidence(tmp_path, fid, 'lean_receipt', offset=first['next_offset'], limit=16000, **opts)['evidence']
+        assert first['representation'] == 'receipt_text' and first['locator']['sha256'] == row['sha256']
+        assert first['text'] + rest['text'] == original and rest['next_offset'] is None
+        alias = f"3/lean_correspondence/{record['group_id']}/{revision}"
+        via_relation = get_relation(tmp_path, alias, evidence='lean_receipt', detail='raw',
+                                    artifact_sha256=row['sha256'], limit=20)
+        assert via_relation['evidence'] == first
 
 
 def test_evidence_summary_uses_selected_original_not_untrusted_group_fields(tmp_path, monkeypatch):
@@ -95,7 +107,8 @@ def test_evidence_summary_uses_selected_original_not_untrusted_group_fields(tmp_
     revision = reviewed(tmp_path, record, True)
     summary = get_fact_evidence(tmp_path, fid, 'lean_receipt', revision=revision)['evidence']
     assert summary['status'] == 'available' and 'forged-date' not in summary['text']
-    raw = get_fact_evidence(tmp_path, fid, 'lean_receipt', detail='raw', revision=revision)['evidence']
+    raw = get_fact_evidence(tmp_path, fid, 'lean_receipt', detail='raw', revision=revision,
+                            artifact_sha256=summary['files'][0]['sha256'])['evidence']
     assert 'original-date' in raw['text'] and 'forged-date' not in raw['text']
 
 
